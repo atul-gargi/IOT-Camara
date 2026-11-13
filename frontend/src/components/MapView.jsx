@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster";
+import "leaflet.markercluster/dist/MarkerCluster.css";
+import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 
 // Mirrors the badge colors in styles.css so a device's marker matches its
 // incident-card color everywhere else in the dashboard (spec §9's severity
@@ -29,7 +32,10 @@ export default function MapView({ devices, incidents }) {
       maxZoom: 18,
     }).addTo(mapRef.current);
     groupLinesLayerRef.current = L.layerGroup().addTo(mapRef.current);
-    markersLayerRef.current = L.layerGroup().addTo(mapRef.current);
+    // Clustered (not a plain layerGroup) so that overlapping markers at a zoomed-out
+    // level collapse into a single badge showing how many devices are under it, instead
+    // of silently stacking markers on top of each other.
+    markersLayerRef.current = L.markerClusterGroup({ maxClusterRadius: 40 }).addTo(mapRef.current);
     return () => {
       mapRef.current?.remove();
       mapRef.current = null;
@@ -134,7 +140,9 @@ export default function MapView({ devices, incidents }) {
         insufficient-evidence, red = location-spoofed, teal = no incident yet). A dashed line/outline
         connects devices sharing the same correlated parent incident, so e.g. Scenario 4's 4 sites
         or Scenario 8's 2 separate outage groups are visibly distinct rather than just
-        coincidentally same-colored. Click a marker for details.
+        coincidentally same-colored. When zoomed out far enough that nearby devices would
+        overlap, they collapse into a single numbered cluster badge — zoom in or click the
+        badge to split them apart. Click a marker for details.
       </p>
       <div ref={containerRef} style={{ height: 480, borderRadius: 10, border: "1px solid var(--border)" }} />
     </div>

@@ -10,7 +10,7 @@ const ACTION_LABEL = {
   contingency_escalation: "Escalated (contingency actions)",
 };
 
-export default function IncidentCard({ incident, onChanged }) {
+export default function IncidentCard({ incident, onChanged, compact }) {
   const signals = incident.evidence?.signals || {};
   const scores = incident.evidence?.scores || {};
   const weightsUsed = incident.evidence?.weights_used;
@@ -22,7 +22,16 @@ export default function IncidentCard({ incident, onChanged }) {
     onChanged();
   }
 
-  const title = `${scenarioLabel(incident.scenario)} — ${incident.asset_name || `Parent incident #${incident.id}`}`;
+  // Member incidents are nested directly under their parent's card (which already shows
+  // the full scenario label), so repeating "Scenario N · Name —" on every one of them is
+  // just noise -- a compact title (asset name only) is enough in that context.
+  const title = compact
+    ? incident.asset_name || `Incident #${incident.id}`
+    : `${scenarioLabel(incident.scenario)} — ${incident.asset_name || `Parent incident #${incident.id}`}`;
+
+  const executedAt = incident.created_at
+    ? new Date(incident.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" })
+    : null;
 
   return (
     <div className="incident-card">
@@ -33,6 +42,7 @@ export default function IncidentCard({ incident, onChanged }) {
         <span style={{ marginLeft: 8, color: "#6b7280", fontSize: 12 }}>
           confidence {incident.confidence_score?.toFixed(1)}% · corroboration {incident.corroboration_count}
           {incident.planned ? " · planned" : " · unplanned"}
+          {executedAt ? ` · run at ${executedAt}` : ""}
         </span>
       </div>
 
