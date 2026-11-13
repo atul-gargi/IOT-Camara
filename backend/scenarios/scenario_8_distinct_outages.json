@@ -1,0 +1,26 @@
+{
+  "name": "scenario_8_distinct_outages",
+  "description": "Engineered edge case (spec §16.7 M8 scenario-level test): two genuinely distinct, unrelated, simultaneous outages in ONE scenario run -- Lismore NSW (2 devices) and Brisbane QLD (2 devices). Before the M8 fix, correlation grouping merged ANY 2+ outage-caused incidents in a run regardless of location, which would have wrongly combined these into one incident. Expected: TWO separate parent incidents, one per outage_key, each with its own 2 member devices -- not one incident covering all 4.",
+  "events": [
+    {
+      "device_iccid": "ICCID-RNSW-0004",
+      "connectivity_loss": true,
+      "network_availability": { "planned": false, "current": true, "affected_area_wkt": null, "suburb_match": true }
+    },
+    {
+      "device_iccid": "ICCID-RNSW-0005",
+      "connectivity_loss": true,
+      "network_availability": { "planned": false, "current": true, "affected_area_wkt": null, "suburb_match": true }
+    },
+    {
+      "device_iccid": "ICCID-BNE-0008",
+      "connectivity_loss": true,
+      "network_availability": { "planned": false, "current": true, "affected_area_wkt": null, "suburb_match": true }
+    },
+    {
+      "device_iccid": "ICCID-BNE-0009",
+      "connectivity_loss": true,
+      "network_availability": { "planned": false, "current": true, "affected_area_wkt": null, "suburb_match": true }
+    }
+  ]
+}

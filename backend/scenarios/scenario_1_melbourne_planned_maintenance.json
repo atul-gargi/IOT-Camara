@@ -1,0 +1,18 @@
+{
+  "name": "scenario_1_melbourne_planned_maintenance",
+  "description": "Melbourne CBD VIC 3000 - SIM drops during a planned, current 5G maintenance window. Expected: outage-caused, suppressed.",
+  "events": [
+    {
+      "device_iccid": "ICCID-MEL-0001",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": true,
+        "current": true,
+        "affected_area_wkt": null,
+        "suburb_match": true
+      },
+      "usage": { "usage_mb": 50, "baseline_mb": 48, "zero_usage": false, "roaming_change": false },
+      "sms_ping": { "attempted": false }
+    }
+  ]
+}

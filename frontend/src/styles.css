@@ -1,0 +1,160 @@
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #e3e6ea;
+  --text: #1a1d23;
+  --text-muted: #6b7280;
+  --accent: #2563eb;
+
+  --teal: #0d9488;
+  --teal-bg: #e6f7f5;
+  --amber: #b45309;
+  --amber-bg: #fef3dc;
+  --red: #b91c1c;
+  --red-bg: #fde8e8;
+  --grey: #6b7280;
+  --grey-bg: #eef0f2;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+}
+
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.sidebar {
+  width: 220px;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  padding: 20px 12px;
+  flex-shrink: 0;
+}
+
+.sidebar h1 {
+  font-size: 18px;
+  margin: 0 0 4px 8px;
+}
+
+.sidebar .tagline {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 0 0 20px 8px;
+}
+
+.nav-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.nav-item:hover { background: var(--panel); }
+.nav-item.active { background: var(--teal-bg); color: var(--teal); font-weight: 600; }
+
+.main {
+  flex: 1;
+  padding: 28px 36px;
+  max-width: 1100px;
+}
+
+.main h2 { margin-top: 0; }
+
+.stat-row {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.stat-tile {
+  flex: 1;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.stat-tile .value { font-size: 26px; font-weight: 700; }
+.stat-tile .label { font-size: 12px; color: var(--text-muted); }
+
+.scenario-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+
+.btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+  font-size: 13px;
+}
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
+
+.incident-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: var(--bg);
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-right: 8px;
+}
+
+.badge.outage-caused { background: var(--grey-bg); color: var(--grey); }
+.badge.device-fault { background: var(--amber-bg); color: var(--amber); }
+.badge.location-spoofed { background: var(--red-bg); color: var(--red); }
+.badge.anomalous-usage { background: var(--amber-bg); color: var(--amber); }
+.badge.insufficient-evidence { background: var(--amber-bg); color: var(--amber); }
+
+.status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--panel);
+  color: var(--text-muted);
+}
+.status-pill.escalated, .status-pill.classified, .status-pill.active, .status-pill.executed { background: var(--teal-bg); color: var(--teal); }
+.status-pill.suppressed, .status-pill.resolved, .status-pill.rejected, .status-pill.overridden, .status-pill.duplicate_suppressed { background: var(--grey-bg); color: var(--grey); }
+.status-pill.pending-approval { background: var(--amber-bg); color: var(--amber); }
+
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.evidence-grid .sig { background: var(--panel); border-radius: 6px; padding: 6px 8px; text-align: center; }
+.evidence-grid .sig .k { color: var(--text-muted); display: block; }
+.evidence-grid .sig .v { font-weight: 700; }
+
+.action-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 6px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-muted); font-weight: 600; }
+
+.tier-safety-critical { color: var(--red); font-weight: 600; }

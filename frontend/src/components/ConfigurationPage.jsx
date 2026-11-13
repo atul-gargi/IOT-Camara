@@ -1,0 +1,152 @@
+import { useEffect, useState } from "react";
+import { api } from "../api.js";
+
+export default function ConfigurationPage() {
+  const [weights, setWeights] = useState(null);
+  const [metadata, setMetadata] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  async function load() {
+    const data = await api.getConfig();
+    setWeights(data.weights);
+    setMetadata(data.metadata);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  if (!weights || !metadata) return <div>Loading configuration…</div>;
+
+  function setWeight(hypothesis, key, value) {
+    setWeights((prev) => ({
+      ...prev,
+      [hypothesis]: { ...prev[hypothesis], [key]: parseFloat(value) || 0 },
+    }));
+  }
+
+  function setThreshold(key, value) {
+    setWeights((prev) => ({
+      ...prev,
+      thresholds: { ...prev.thresholds, [key]: parseFloat(value) || 0 },
+    }));
+  }
+
+  function setCorroboration(key, value) {
+    setWeights((prev) => ({
+      ...prev,
+      corroboration_thresholds: { ...prev.corroboration_thresholds, [key]: parseFloat(value) || 0 },
+    }));
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.updateConfig(weights);
+      setMessage("Saved — applies to the next scenario run, not retroactively to past incidents.");
+    } catch (e) {
+      setMessage(`Error: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function reset() {
+    setSaving(true);
+    try {
+      const data = await api.resetConfig();
+      setWeights(data.weights);
+      setMessage("Reset to defaults.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const sumOf = (h) => Object.values(weights[h]).reduce((a, b) => a + b, 0);
+
+  return (
+    <div>
+      <h2>Configuration — Decision Rubric</h2>
+
+      <div className="incident-card" style={{ fontSize: 13, color: "#374151" }}>
+        <strong>Validation status (read this before trusting these numbers):</strong>
+        <p>{metadata.validation_status}</p>
+      </div>
+
+      <h3 style={{ marginTop: 24 }}>Signal glossary</h3>
+      <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
+        {Object.entries(metadata.signals).map(([k, desc]) => (
+          <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0" }}>
+            <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
+            <span style={{ color: "#6b7280" }}>{desc}</span>
+          </div>
+        ))}
+      </div>
+
+      <h3>Per-hypothesis formulas & weights</h3>
+      {Object.entries(metadata.formulas).map(([hyp, info]) => (
+        <div className="incident-card" key={hyp}>
+          <span className={`badge ${hyp}`}>{hyp}</span>
+          <code style={{ display: "block", margin: "8px 0", fontSize: 13 }}>{info.formula}</code>
+          <p style={{ fontSize: 12, color: "#6b7280", marginTop: 0 }}>{info.rationale}</p>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
+            {Object.entries(weights[hyp]).map(([k, v]) => (
+              <label key={k} style={{ fontSize: 12 }}>
+                {k}_weight
+                <br />
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  max="2"
+                  value={v}
+                  onChange={(e) => setWeight(hyp, k, e.target.value)}
+                  style={{ width: 70 }}
+                />
+              </label>
+            ))}
+            <div style={{ fontSize: 12, color: sumOf(hyp) > 1.05 || sumOf(hyp) < 0.95 ? "#b45309" : "#6b7280" }}>
+              sum = {sumOf(hyp).toFixed(2)} {sumOf(hyp) !== 1 && "(should be ≈1.00 to keep the score in 0–100 range)"}
+            </div>
+          </div>
+          <div style={{ fontSize: 12, marginTop: 8 }}>
+            classification threshold:{" "}
+            <input
+              type="number"
+              value={weights.thresholds[hyp]}
+              onChange={(e) => setThreshold(hyp, e.target.value)}
+              style={{ width: 60 }}
+            />
+          </div>
+        </div>
+      ))}
+
+      <h3>Action-safety corroboration thresholds (spec §15.1)</h3>
+      <p style={{ fontSize: 12, color: "#6b7280" }}>{metadata.corroboration_note}</p>
+      <div className="incident-card">
+        {Object.entries(weights.corroboration_thresholds).map(([k, v]) => (
+          <label key={k} style={{ fontSize: 12, marginRight: 16 }}>
+            {k} ≥
+            <input
+              type="number"
+              value={v}
+              onChange={(e) => setCorroboration(k, e.target.value)}
+              style={{ width: 60, marginLeft: 6 }}
+            />
+          </label>
+        ))}
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <button className="btn primary" disabled={saving} onClick={save}>
+          {saving ? "Saving…" : "Save weights"}
+        </button>
+        <button className="btn" disabled={saving} onClick={reset} style={{ marginLeft: 8 }}>
+          Reset to defaults
+        </button>
+        {message && <span style={{ marginLeft: 12, fontSize: 13, color: "#0d9488" }}>{message}</span>}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,19 @@
+{
+  "name": "scenario_3_fremantle_hardware_fault",
+  "description": "Fremantle WA 6160 - SIM drops, no matching outage, location stationary at customer site, SMS diagnostic ping fails. Expected: device-fault, technician dispatched.",
+  "events": [
+    {
+      "device_iccid": "ICCID-FRE-0003",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": false,
+        "affected_area_wkt": null,
+        "suburb_match": false
+      },
+      "usage": { "usage_mb": 5, "baseline_mb": 5, "zero_usage": false, "roaming_change": false },
+      "sms_ping": { "attempted": true, "will_succeed": false },
+      "stationary": true
+    }
+  ]
+}

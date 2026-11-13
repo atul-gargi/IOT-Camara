@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+<defs><marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#60758a"/></marker></defs>
+<rect width="1600" height="1000" fill="#f7fafc"/>
+<text x="60" y="55" font-family="Arial" font-size="30" font-weight="700" fill="#10233f">CONTINUUM · END-TO-END ARCHITECTURE</text>
+<text x="60" y="84" font-family="Arial" font-size="17" fill="#62748a">POC implementation · scenario-driven ingestion · safety-gated remediation</text>
+<rect x="45" y="220" width="1510" height="735" rx="22" fill="#ffffff" stroke="#b8c5d3" stroke-width="2"/>
+<text x="70" y="254" font-family="Arial" font-size="16" font-weight="700" fill="#62748a">CONTINUUM POC · DOCKER COMPOSE</text>
+<rect x="80" y="110" width="400" height="90" rx="15" fill="#f3f7fa" stroke="#94a3b8" stroke-width="2"/>
+<text x="98" y="141" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Telstra CAMARA APIs</text>
+<text x="98" y="169" font-family="Arial" font-size="16" fill="#475569">Upstream of Telstra Adapter · optional live availability</text>
+<rect x="1120" y="110" width="400" height="90" rx="15" fill="#f3f7fa" stroke="#94a3b8" stroke-width="2"/>
+<text x="1138" y="141" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Cisco Control Center</text>
+<text x="1138" y="169" font-family="Arial" font-size="16" fill="#475569">Upstream of Cisco Adapter · simulated in this POC</text>
+<rect x="90" y="285" width="290" height="105" rx="15" fill="#e7f5f4" stroke="#0d9488" stroke-width="2"/>
+<text x="108" y="316" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">React Dashboard</text>
+<text x="108" y="344" font-family="Arial" font-size="16" fill="#475569">Human operator · incidents · scenarios</text>
+<text x="108" y="367" font-family="Arial" font-size="16" fill="#475569">Registry · Audit · Configuration</text>
+<rect x="445" y="285" width="290" height="105" rx="15" fill="#eaf2fb" stroke="#3478c8" stroke-width="2"/>
+<text x="463" y="316" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">FastAPI REST</text>
+<text x="463" y="344" font-family="Arial" font-size="16" fill="#475569">Scenarios · Incidents · Devices</text>
+<text x="463" y="367" font-family="Arial" font-size="16" fill="#475569">Actions · Audit · Config</text>
+<rect x="800" y="285" width="310" height="105" rx="15" fill="#eaf2fb" stroke="#3478c8" stroke-width="2"/>
+<text x="818" y="316" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Scenario Player</text>
+<text x="818" y="344" font-family="Arial" font-size="16" fill="#475569">Loads versioned JSON events</text>
+<text x="818" y="367" font-family="Arial" font-size="16" fill="#475569">Drives the end-to-end pipeline</text>
+<rect x="1180" y="285" width="310" height="105" rx="15" fill="#eef8f3" stroke="#16866f" stroke-width="2"/>
+<text x="1198" y="316" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Scenario Configs</text>
+<text x="1198" y="344" font-family="Arial" font-size="16" fill="#475569">Versioned event fixtures</text>
+<text x="1198" y="367" font-family="Arial" font-size="16" fill="#475569">5 scenarios in backend/scenarios</text>
+<rect x="85" y="460" width="315" height="120" rx="15" fill="#f2f8fd" stroke="#3478c8" stroke-width="2"/>
+<text x="103" y="491" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Telstra Adapter</text>
+<text x="103" y="519" font-family="Arial" font-size="16" fill="#475569">Network Availability: live if enabled,</text>
+<text x="103" y="542" font-family="Arial" font-size="16" fill="#475569">otherwise simulated fallback</text>
+<text x="103" y="565" font-family="Arial" font-size="16" fill="#475569">Location APIs: scenario-shaped</text>
+<rect x="435" y="460" width="315" height="120" rx="15" fill="#f2f8fd" stroke="#3478c8" stroke-width="2"/>
+<text x="453" y="491" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Cisco Adapter</text>
+<text x="453" y="519" font-family="Arial" font-size="16" fill="#475569">Contract-shaped simulation</text>
+<text x="453" y="542" font-family="Arial" font-size="16" fill="#475569">Usage · sessions · SMS</text>
+<text x="453" y="565" font-family="Arial" font-size="16" fill="#475569">SIM state change (simulated)</text>
+<rect x="790" y="460" width="315" height="120" rx="15" fill="#f2f8fd" stroke="#3478c8" stroke-width="2"/>
+<text x="808" y="491" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Device Registry</text>
+<text x="808" y="519" font-family="Arial" font-size="16" fill="#475569">ICCID ↔ MSISDN ↔ session IP</text>
+<text x="808" y="542" font-family="Arial" font-size="16" fill="#475569">Asset · geofence · criticality</text>
+<rect x="1150" y="460" width="350" height="120" rx="15" fill="#eef8f3" stroke="#16866f" stroke-width="2"/>
+<text x="1168" y="491" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">SQLite Persistence</text>
+<text x="1168" y="519" font-family="Arial" font-size="16" fill="#475569">Devices · incidents · actions</text>
+<text x="1168" y="542" font-family="Arial" font-size="16" fill="#475569">Audit log · weight config</text>
+<text x="1168" y="565" font-family="Arial" font-size="16" fill="#475569">Evidence + weights + API traces</text>
+<rect x="90" y="695" width="310" height="125" rx="15" fill="#e7f5f4" stroke="#0d9488" stroke-width="2"/>
+<text x="108" y="726" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Geo-Normalization</text>
+<text x="108" y="754" font-family="Arial" font-size="16" fill="#475569">Outage overlap O</text>
+<text x="108" y="777" font-family="Arial" font-size="16" fill="#475569">Location disagreement D</text>
+<text x="108" y="800" font-family="Arial" font-size="16" fill="#475569">Signals V · U · P · S</text>
+<rect x="445" y="695" width="330" height="125" rx="15" fill="#e7f5f4" stroke="#0d9488" stroke-width="2"/>
+<text x="463" y="726" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Triage &amp; Correlation</text>
+<text x="463" y="754" font-family="Arial" font-size="16" fill="#475569">Weighted hypotheses + thresholds</text>
+<text x="463" y="777" font-family="Arial" font-size="16" fill="#475569">Severity precedence</text>
+<text x="463" y="800" font-family="Arial" font-size="16" fill="#475569">Correlated outage parent incident</text>
+<rect x="820" y="695" width="285" height="125" rx="15" fill="#fff5e5" stroke="#f59e0b" stroke-width="2"/>
+<text x="838" y="726" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Safety Gates</text>
+<text x="838" y="754" font-family="Arial" font-size="16" fill="#475569">Kill-switch · corroboration</text>
+<text x="838" y="777" font-family="Arial" font-size="16" fill="#475569">Safety-critical hold</text>
+<text x="838" y="800" font-family="Arial" font-size="16" fill="#475569">Idempotency</text>
+<rect x="1150" y="695" width="350" height="125" rx="15" fill="#fff5e5" stroke="#f59e0b" stroke-width="2"/>
+<text x="1168" y="726" font-family="Arial" font-size="21" font-weight="700" fill="#10233f">Action Executor</text>
+<text x="1168" y="754" font-family="Arial" font-size="16" fill="#475569">Suppress · dispatch · escalate</text>
+<text x="1168" y="777" font-family="Arial" font-size="16" fill="#475569">Review / approve / reject</text>
+<text x="1168" y="800" font-family="Arial" font-size="16" fill="#475569">Suspend SIM only if gates pass</text>
+<path d="M380,337 L445,337" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/><text x="412.5" y="330.0" font-family="Arial" font-size="14" fill="#475569">REST</text>
+<path d="M735,337 L800,337" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/><text x="767.5" y="330.0" font-family="Arial" font-size="14" fill="#475569">run</text>
+<path d="M1110,337 L1180,337" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/><text x="1145.0" y="330.0" font-family="Arial" font-size="14" fill="#475569">load</text>
+<path d="M920,390 L240,390 L240,460 L240,460" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M965,390 L590,390 L590,460 L590,460" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M950,390 L945,390 L945,460 L945,460" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M400,520 L420,520 L420,745 L90,745" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M592,580 L590,580 L590,695 L245,695" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M945,580 L920,580 L920,695 L610,695" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M1105,758 L1150,758" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M775,758 L820,758" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M1325,695 L1325,580" fill="none" stroke="#60758a" stroke-width="3" marker-end="url(#arrow)"/>
+<text x="80" y="900" font-family="Arial" font-size="15" fill="#62748a">Important POC boundary: no autonomous upstream event feed; JSON scenario replay initiates processing. Resolution is currently an explicit API operation.</text>
+</svg>

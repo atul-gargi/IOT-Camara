@@ -1,0 +1,16 @@
+{
+  "name": "scenario_7_insufficient_evidence",
+  "description": "Engineered edge case (spec FR-7/§16.7 M12): weak, ambiguous signals -- Network Availability reports SOME current outage activity but not matching this device's own suburb/postcode, and no other signal (no location verification, no usage data, no SMS ping) is available at all. The only scored hypothesis (outage-caused) doesn't clear its threshold, and no other hypothesis can be scored from what's available -- correctly resolves to insufficient-evidence rather than guessing, and should route to a human triage queue rather than any automated action.",
+  "events": [
+    {
+      "device_iccid": "ICCID-FRE-0003",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": null,
+        "suburb_match": false
+      }
+    }
+  ]
+}

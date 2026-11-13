@@ -1,0 +1,75 @@
+flowchart TB
+    operator["Operator"]
+
+    subgraph poc["Continuum POC — Docker Compose"]
+        direction TB
+
+        subgraph frontend["Presentation Layer"]
+            ui["React Dashboard<br/>Incidents · Scenarios · Devices<br/>Audit Log · Configuration"]
+        end
+
+        subgraph backend["Application Layer — FastAPI"]
+            api["REST API<br/>/api/scenarios · /api/incidents<br/>/api/devices · /api/actions<br/>/api/audit · /api/config"]
+
+            subgraph integration["Scenario and Integration Layer"]
+                player["Scenario Player<br/>loads versioned JSON events"]
+                telstra["Telstra Adapter<br/>Network Availability: live when enabled,<br/>otherwise simulated fallback<br/>Location / Verification / Connectivity:<br/>scenario-driven response shapes"]
+                cisco["Cisco Adapter<br/>contract-shaped simulation<br/>Usage · Zone Usage · Sessions · SMS<br/>Edit Device Details"]
+            end
+
+            registry["Device Registry<br/>ICCID ↔ MSISDN ↔ session IP<br/>asset · geofence · criticality"]
+            geo["Geo-Normalization<br/>Telstra circle / WKT + Cisco session + GPS<br/>outage overlap O · disagreement D"]
+            triage["Triage and Correlation Engine<br/>per-hypothesis scores · thresholds · precedence<br/>evidence and confidence · outage parent incidents"]
+            safety{"Action Safety Gates<br/>kill-switch · corroboration ≥ 2<br/>safety-critical asset · idempotency"}
+            executor["Action Executor<br/>suppress · technician dispatch<br/>contingency escalation · hold for review<br/>SIM suspend only after safety gates"]
+        end
+
+        db[("SQLite<br/>Devices · Incidents · Actions<br/>Audit Log · Weight Config<br/>incident evidence, weights used, API traces")]
+        scenarios[("Versioned JSON Scenarios")]
+        note["POC behavior:<br/>scenario replay drives ingestion; no autonomous external event feed.<br/>Incident resolution currently uses an explicit resolve API call."]
+
+        ui <-->|REST JSON| api
+        api -->|run scenario| player
+        player -->|load event config| scenarios
+        player -->|resolve ICCID / asset| registry
+        player -->|availability, location, verification| telstra
+        player -->|usage, session, diagnostic SMS| cisco
+
+        telstra -->|network and location signals| geo
+        cisco -->|usage, session and diagnostic signals| geo
+        registry -->|expected geofence and asset context| geo
+        geo -->|normalized signals O, V, D, U, P, S| triage
+        registry -->|criticality and identifiers| triage
+        db -->|active editable weights| triage
+
+        triage -->|classification, scores, evidence| db
+        triage -->|classification and candidate action| safety
+        safety -->|eligible action| executor
+        safety -->|pending approval when gated| db
+        executor -->|SIM state change (simulated)| cisco
+        executor -->|actions and audit events| db
+        api <-->|read / update| db
+        api -->|approve / reject / override| executor
+        note -.-> api
+    end
+
+    telstraApi["Telstra CAMARA APIs"]
+    ciscoApi["Cisco IoT Control Center<br/>external production dependency"]
+
+    telstraApi <-->|Optional live Network Availability;<br/>beta APIs use scenario overrides| telstra
+    cisco -.->|No sandbox or live connection in POC;<br/>adapter uses simulated responses| ciscoApi
+    operator --> ui
+
+    classDef human fill:#eef2ff,stroke:#4f46e5,color:#111827
+    classDef app fill:#e0f2fe,stroke:#0284c7,color:#111827
+    classDef decision fill:#fff7ed,stroke:#ea580c,color:#111827
+    classDef data fill:#ecfdf5,stroke:#059669,color:#111827
+    classDef external fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef note fill:#fffbeb,stroke:#d97706,color:#111827
+
+    class operator human
+    class ui,api,player,telstra,cisco,registry,geo,triage,executor app
+    class safety decision
+    class db,scenarios data
+    class telstraApi,ciscoApi external
+    class note note

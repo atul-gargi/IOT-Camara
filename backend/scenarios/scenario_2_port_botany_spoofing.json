@@ -1,0 +1,21 @@
+{
+  "name": "scenario_2_port_botany_spoofing",
+  "description": "Port Botany NSW 2036 - truck app reports GPS inside depot; Location Verification returns FALSE; Cisco usage shows a data spike. Expected: location-spoofed (~90%+ confidence), SIM suspended.",
+  "events": [
+    {
+      "device_iccid": "ICCID-PBY-0002",
+      "connectivity_loss": false,
+      "network_availability": {
+        "planned": false,
+        "current": false,
+        "affected_area_wkt": null,
+        "suburb_match": false
+      },
+      "location_verification": { "result": "FALSE", "match_rate": null },
+      "location_retrieval": { "lat": -33.9230, "lon": 151.1700, "radius_m": 200 },
+      "session": { "ip": "10.10.2.1", "lat": -33.9250, "lon": 151.1720 },
+      "device_reported_gps": { "lat": -33.9730, "lon": 151.2270 },
+      "usage": { "usage_mb": 900, "baseline_mb": 100, "zero_usage": false, "roaming_change": true }
+    }
+  ]
+}

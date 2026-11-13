@@ -1,0 +1,22 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - USE_LIVE_TELSTRA=${USE_LIVE_TELSTRA:-false}
+      - AUTO_REMEDIATION_ENABLED=${AUTO_REMEDIATION_ENABLED:-true}
+      - TELSTRA_CLIENT_ID=${TELSTRA_CLIENT_ID:-}
+      - TELSTRA_CLIENT_SECRET=${TELSTRA_CLIENT_SECRET:-}
+    volumes:
+      - continuum_data:/data
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  continuum_data:

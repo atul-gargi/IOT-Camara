@@ -1,0 +1,51 @@
+{
+  "name": "scenario_4_regional_nsw_mass_outage",
+  "description": "Regional NSW (Lismore, flood-affected) - 4 SIMs across cold-chain depot, water pump, delivery truck, and backup generator drop simultaneously. Network Availability shows a current, UNPLANNED outage with no scheduled end time. Expected: outage-caused per site, correlated into one parent incident, escalated (not suppressed) with contingency actions; safety-critical assets never auto-act regardless. Includes a scripted 'restoration' (FR-10 / spec §16.7 M11a): the parent incident and all 4 correlated member incidents auto-resolve once connectivity is scripted as restored, with total downtime persisted on each row, not just computed and discarded.",
+  "restoration": { "delay_seconds": 5400 },
+  "events": [
+    {
+      "device_iccid": "ICCID-RNSW-0004",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": "POLYGON((153.20 -28.90, 153.40 -28.90, 153.40 -28.70, 153.20 -28.70, 153.20 -28.90))",
+        "suburb_match": true
+      },
+      "usage": { "usage_mb": 20, "baseline_mb": 20, "zero_usage": false, "roaming_change": false }
+    },
+    {
+      "device_iccid": "ICCID-RNSW-0005",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": "POLYGON((153.20 -28.90, 153.40 -28.90, 153.40 -28.70, 153.20 -28.70, 153.20 -28.90))",
+        "suburb_match": true
+      },
+      "usage": { "usage_mb": 10, "baseline_mb": 10, "zero_usage": false, "roaming_change": false }
+    },
+    {
+      "device_iccid": "ICCID-RNSW-0006",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": "POLYGON((153.20 -28.90, 153.40 -28.90, 153.40 -28.70, 153.20 -28.70, 153.20 -28.90))",
+        "suburb_match": true
+      },
+      "usage": { "usage_mb": 15, "baseline_mb": 15, "zero_usage": false, "roaming_change": false }
+    },
+    {
+      "device_iccid": "ICCID-RNSW-0007",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": "POLYGON((153.20 -28.90, 153.40 -28.90, 153.40 -28.70, 153.20 -28.70, 153.20 -28.90))",
+        "suburb_match": true
+      },
+      "usage": { "usage_mb": 8, "baseline_mb": 8, "zero_usage": false, "roaming_change": false }
+    }
+  ]
+}

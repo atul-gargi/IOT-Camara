@@ -1,0 +1,36 @@
+{
+  "name": "scenario_5_conflicting_signals",
+  "description": "Engineered edge case (spec §16.1/§14.3): outage-overlap AND spoofing signals fire simultaneously on the same device, with the outage-caused raw score HIGHER than the location-spoofed raw score. Tests that fixed severity precedence (fraud > outage) wins over naive max-score selection. Run twice: once on a standard asset (ICCID-FRE-0003, expect auto-suspend) and once on a safety-critical asset (ICCID-RNSW-0005, expect classification still location-spoofed but action held pending-approval per §15.3). Uses ICCID-FRE-0003 rather than the Scenario 2 device specifically so this scenario's suspend decision is independent of whatever ran before it -- see §16.7 M10 for why that distinction now matters (the idempotency guard is fixed and will correctly flag a same-device re-suspend as a duplicate, which is desired behavior but would make this scenario's own result depend on run order if it reused Scenario 2's device).",
+  "events": [
+    {
+      "device_iccid": "ICCID-FRE-0003",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": null,
+        "suburb_match": true
+      },
+      "location_verification": { "result": "FALSE", "match_rate": null },
+      "location_retrieval": { "lat": -33.9230, "lon": 151.1700, "radius_m": 200 },
+      "session": { "ip": "10.10.2.1", "lat": -33.9250, "lon": 151.1720 },
+      "device_reported_gps": { "lat": -33.9730, "lon": 151.2270 },
+      "usage": { "usage_mb": 138, "baseline_mb": 100, "zero_usage": false, "roaming_change": true }
+    },
+    {
+      "device_iccid": "ICCID-RNSW-0005",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": true,
+        "affected_area_wkt": null,
+        "suburb_match": true
+      },
+      "location_verification": { "result": "FALSE", "match_rate": null },
+      "location_retrieval": { "lat": -33.9230, "lon": 151.1700, "radius_m": 200 },
+      "session": { "ip": "10.10.4.2", "lat": -33.9250, "lon": 151.1720 },
+      "device_reported_gps": { "lat": -33.9730, "lon": 151.2270 },
+      "usage": { "usage_mb": 138, "baseline_mb": 100, "zero_usage": false, "roaming_change": true }
+    }
+  ]
+}
