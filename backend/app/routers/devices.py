@@ -21,6 +21,7 @@ def list_devices():
                     "state": d.state,
                     "postcode": d.postcode,
                     "criticality_tier": d.criticality_tier,
+                    "mobility_type": d.mobility_type,
                     "expected_geofence": d.geofence(),
                 }
                 for d in devices

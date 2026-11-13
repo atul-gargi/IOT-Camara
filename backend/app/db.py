@@ -25,6 +25,13 @@ class Device(Base):
     postcode = Column(String)
     expected_geofence = Column(Text)  # JSON: {"type": "circle", "lat":.., "lon":.., "radius_m":..}
     criticality_tier = Column(String, default="standard")  # "standard" | "safety-critical"
+    # "fixed" = a geo-fenced, permanently-sited asset (depot sensor, pump, generator) --
+    # expected_geofence is a tight radius around its one true location, so any overlap/
+    # disagreement signal computed against it is a strong signal. "mobile" = a vehicle
+    # (truck) whose expected_geofence is only its registered home depot/route radius, not
+    # its live position -- an overlap miss against that geofence is much weaker evidence
+    # on its own than it would be for a fixed asset.
+    mobility_type = Column(String, default="fixed")  # "fixed" | "mobile"
 
     def geofence(self):
         return json.loads(self.expected_geofence)

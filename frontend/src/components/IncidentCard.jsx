@@ -1,6 +1,9 @@
 import { api } from "../api.js";
 import { apiVerdict, VERDICT_LABEL } from "../apiVerdict.js";
 import { scenarioLabel } from "../scenarioMeta.js";
+import LocationOverlapDiagram from "./LocationOverlapDiagram.jsx";
+import OutageOverlapDiagram from "./OutageOverlapDiagram.jsx";
+import LocationDisagreementDiagram from "./LocationDisagreementDiagram.jsx";
 
 const ACTION_LABEL = {
   suppress: "Suppressed (no ticket)",
@@ -140,6 +143,19 @@ export default function IncidentCard({ incident, onChanged, compact }) {
                       {JSON.stringify(c.output)}
                     </span>
                   </div>
+                  {c.api?.includes("Location Verification") && c.output?.verificationResult && (
+                    <LocationOverlapDiagram
+                      result={c.output.verificationResult}
+                      matchRate={c.output.matchRate}
+                      lastLocationTime={c.output.lastLocationTime}
+                    />
+                  )}
+                  {c.api?.includes("Network Availability") && c.derived && (
+                    <OutageOverlapDiagram derived={c.derived} />
+                  )}
+                  {(c.api?.startsWith("Cisco Get Session Details") || c.api?.startsWith("Telstra Location Retrieval")) && c.derived && (
+                    <LocationDisagreementDiagram derived={c.derived} />
+                  )}
                 </div>
               );
             })}

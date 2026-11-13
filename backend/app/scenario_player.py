@@ -48,11 +48,20 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
     session_cfg = event.get("session")
     sms_cfg = event.get("sms_ping")
     device_gps = event.get("device_reported_gps")
+    device_point = (device_gps["lat"], device_gps["lon"]) if device_gps else None
 
     api_calls = []  # spec: collapsible per-incident trace of every API call, input & output
 
-    def _trace(api_name: str, inputs: dict, output: dict):
-        api_calls.append({"api": api_name, "input": inputs, "output": output})
+    def _trace(api_name: str, inputs: dict, output: dict, derived: dict | None = None):
+        # `derived` holds values this code computes ITSELF from the response (e.g. the
+        # outage-overlap %), kept separate from `output` so the UI never implies the raw
+        # API actually returned a field it didn't (Network Availability has no matchRate
+        # of its own -- that's this app's geo-normalization layer, spec §9/§14.1).
+        entry = {"api": api_name, "input": inputs, "output": output}
+        if derived is not None:
+            entry["derived"] = derived
+        api_calls.append(entry)
+        return entry
 
     # --- Telstra Loss of Connectivity (the triggering event itself) ---
     # A prior version read event["connectivity_loss"] as a plain boolean never actually passed
@@ -71,7 +80,6 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         sim_current=na_cfg.get("current", False),
         sim_affected_area_wkt=na_cfg.get("affected_area_wkt"),
     )
-    _trace("Telstra Network Availability (GET /network-availability/v1/status)", na_input, na_response)
     # O/TimeMatch/planned are derived from the actual response, not the scenario config directly --
     # a prior version derived these from na_cfg regardless of what the API call returned, which made
     # the live-vs-simulated distinction meaningless (Opus review finding H5).
@@ -82,6 +90,22 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
     O = geo.outage_overlap_percent(
         device.geofence(), affected_area_from_response, na_cfg.get("suburb_match", False)
     )
+    # O is computed by THIS code from the device's registered geofence vs. the outage area --
+    # Network Availability itself never returns an overlap %, so a prior version left this
+    # "why is this device considered impacted" step entirely invisible even though it's the
+    # deciding factor behind outage-caused classification, including the suburb-match fallback
+    # case where no affected_area polygon is available at all (ties to Scenario 1's device).
+    na_derived = None
+    if current_events:
+        na_derived = {
+            "outage_overlap_percent": O,
+            "device_geofence": device.geofence(),
+            "affected_area_wkt": affected_area_from_response,
+            "fallback_suburb_match": affected_area_from_response is None,
+            "suburb_match": na_cfg.get("suburb_match", False),
+            "device_suburb": f"{device.suburb}, {device.state} {device.postcode}",
+        }
+    _trace("Telstra Network Availability (GET /network-availability/v1/status)", na_input, na_response, na_derived)
     # Identifies WHICH outage this device's event was attributed to, so correlation-grouping
     # (§14.4/FR-8) only merges devices affected by the SAME outage, not any 2+ outage-caused
     # incidents in the same scenario run regardless of location (Opus review finding M8).
@@ -134,13 +158,12 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
             device.iccid, session_cfg.get("ip", device.session_ip),
             session_cfg.get("lat"), session_cfg.get("lon"),
         )
-        _trace("Cisco Get Session Details", session_input, session_response)
         loc = session_response.get("sessionLocation")
         if loc and loc.get("latitude") is not None:
             cisco_point = (loc["latitude"], loc["longitude"])
+        _trace("Cisco Get Session Details", session_input, session_response)
 
     # --- 3-way location disagreement (used in the location-spoofed score formula) ---
-    device_point = (device_gps["lat"], device_gps["lon"]) if device_gps else None
     D = None
     if sum(p is not None for p in (telstra_point, cisco_point, device_point)) >= 2:
         D = geo.three_way_disagreement([telstra_point, cisco_point, device_point])
@@ -150,6 +173,28 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
     # same evidence V already measures. Conflating them let a single signal masquerade as two
     # independent corroboration sources (Opus review finding C1).
     Dc = geo.pairwise_disagreement_km_scaled(cisco_point, device_point)
+
+    # Like O above, D/Dc are computed by THIS code from three independently-sourced points --
+    # none of Location Retrieval, Get Session Details or the device's self-reported GPS ever
+    # returns a "these disagree by N km" figure on its own, so without this, the single most
+    # important evidence behind a location-spoofed verdict (the fact that three sources point
+    # at three different places) was never visible anywhere in the UI, only the final D/Dc
+    # numbers in the evidence grid.
+    location_points_derived = None
+    if sum(p is not None for p in (telstra_point, cisco_point, device_point)) >= 2:
+        location_points_derived = {
+            "telstra_point": telstra_point,
+            "cisco_point": cisco_point,
+            "device_reported_point": device_point,
+            "three_way_disagreement_km": D,
+            "cisco_vs_device_km_scaled": Dc,
+        }
+        # Attach to the last location-bearing call made (session details if present, else
+        # location retrieval) so the diagram sits next to evidence the reviewer already expanded.
+        for entry in reversed(api_calls):
+            if entry["api"].startswith("Cisco Get Session Details") or entry["api"].startswith("Telstra Location Retrieval"):
+                entry["derived"] = location_points_derived
+                break
 
     # --- Cisco Send SMS diagnostic ping ---
     P = None

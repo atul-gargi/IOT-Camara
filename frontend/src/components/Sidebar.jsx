@@ -11,8 +11,9 @@ const PAGES = [
 export default function Sidebar({ page, setPage }) {
   return (
     <div className="sidebar">
-      <h1>Continuum</h1>
-      <p className="tagline">Network-Intelligence Resilience & Fraud Response</p>
+      <div className="brand">
+        <img src="/continuum-logo.svg" alt="Continuum" />
+      </div>
       {PAGES.map((p) => (
         <button
           key={p.id}

@@ -10,6 +10,7 @@ DEVICES = [
         suburb="Melbourne", state="VIC", postcode="3000",
         expected_geofence=json.dumps({"type": "circle", "lat": -37.8136, "lon": 144.9631, "radius_m": 200}),
         criticality_tier="standard",
+        mobility_type="fixed",
     ),
     # Scenario 2: Port Botany GPS spoofing / cargo theft
     dict(
@@ -18,6 +19,7 @@ DEVICES = [
         suburb="Port Botany", state="NSW", postcode="2036",
         expected_geofence=json.dumps({"type": "circle", "lat": -33.9730, "lon": 151.2270, "radius_m": 300}),
         criticality_tier="standard",
+        mobility_type="mobile",
     ),
     # Scenario 3: Fremantle hardware fault
     dict(
@@ -26,6 +28,7 @@ DEVICES = [
         suburb="Fremantle", state="WA", postcode="6160",
         expected_geofence=json.dumps({"type": "circle", "lat": -32.0569, "lon": 115.7439, "radius_m": 150}),
         criticality_tier="standard",
+        mobility_type="fixed",
     ),
     # Scenario 4: Regional NSW unplanned mass outage (multi-site)
     dict(
@@ -34,6 +37,7 @@ DEVICES = [
         suburb="Lismore", state="NSW", postcode="2480",
         expected_geofence=json.dumps({"type": "circle", "lat": -28.8132, "lon": 153.2846, "radius_m": 400}),
         criticality_tier="standard",
+        mobility_type="fixed",
     ),
     dict(
         iccid="ICCID-RNSW-0005", msisdn="+61411000005", session_ip="10.10.4.2",
@@ -41,6 +45,7 @@ DEVICES = [
         suburb="Lismore", state="NSW", postcode="2480",
         expected_geofence=json.dumps({"type": "circle", "lat": -28.8200, "lon": 153.2900, "radius_m": 250}),
         criticality_tier="safety-critical",
+        mobility_type="fixed",
     ),
     dict(
         iccid="ICCID-RNSW-0006", msisdn="+61411000006", session_ip="10.10.4.3",
@@ -48,6 +53,7 @@ DEVICES = [
         suburb="Lismore", state="NSW", postcode="2480",
         expected_geofence=json.dumps({"type": "circle", "lat": -28.8050, "lon": 153.2780, "radius_m": 500}),
         criticality_tier="standard",
+        mobility_type="mobile",
     ),
     dict(
         iccid="ICCID-RNSW-0007", msisdn="+61411000007", session_ip="10.10.4.4",
@@ -55,6 +61,7 @@ DEVICES = [
         suburb="Lismore", state="NSW", postcode="2480",
         expected_geofence=json.dumps({"type": "circle", "lat": -28.8170, "lon": 153.2820, "radius_m": 150}),
         criticality_tier="safety-critical",
+        mobility_type="fixed",
     ),
     # Scenario 8: two distinct, unrelated, simultaneous outages (Opus review M8 scenario-level test)
     dict(
@@ -63,6 +70,7 @@ DEVICES = [
         suburb="Brisbane", state="QLD", postcode="4000",
         expected_geofence=json.dumps({"type": "circle", "lat": -27.4698, "lon": 153.0251, "radius_m": 200}),
         criticality_tier="standard",
+        mobility_type="fixed",
     ),
     dict(
         iccid="ICCID-BNE-0009", msisdn="+61411000009", session_ip="10.10.5.2",
@@ -70,6 +78,7 @@ DEVICES = [
         suburb="Brisbane", state="QLD", postcode="4000",
         expected_geofence=json.dumps({"type": "circle", "lat": -27.4710, "lon": 153.0280, "radius_m": 300}),
         criticality_tier="standard",
+        mobility_type="mobile",
     ),
 ]
 

@@ -13,6 +13,7 @@ export default function DeviceRegistry({ devices }) {
             <th>Asset</th>
             <th>Type</th>
             <th>Location</th>
+            <th>Mobility</th>
             <th>Criticality</th>
           </tr>
         </thead>
@@ -24,6 +25,13 @@ export default function DeviceRegistry({ devices }) {
               <td>{d.asset_name}</td>
               <td>{d.asset_type}</td>
               <td>{d.suburb}, {d.state} {d.postcode}</td>
+              <td title={
+                d.mobility_type === "mobile"
+                  ? "Mobile — expected_geofence is only its registered home depot/route radius, not a live position"
+                  : "Fixed — permanently geo-fenced at this one location"
+              }>
+                {d.mobility_type === "mobile" ? "Mobile" : "Fixed / geo-fenced"}
+              </td>
               <td className={d.criticality_tier === "safety-critical" ? "tier-safety-critical" : ""}>
                 {d.criticality_tier}
               </td>
