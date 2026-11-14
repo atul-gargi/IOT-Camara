@@ -76,6 +76,13 @@ body {
 
 .main h2 { margin-top: 0; }
 
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
 .stat-row {
   display: flex;
   gap: 16px;

@@ -43,7 +43,6 @@ export default function IncidentsPage({ incidents, onChanged }) {
 
   return (
     <div>
-      <h2>Live Incidents</h2>
       {incidents.length === 0 && <p style={{ color: "#6b7280" }}>No incidents yet.</p>}
       {groups.map(({ scenario, incidents: scenarioIncidents }) => {
         const { roots, childrenByParent } = nestByParent(scenarioIncidents);

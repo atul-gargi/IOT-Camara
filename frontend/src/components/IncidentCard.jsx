@@ -36,6 +36,21 @@ export default function IncidentCard({ incident, onChanged, compact }) {
     ? new Date(incident.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" })
     : null;
 
+  // "Signal" = the plain-English facts actually observed, reusing apiVerdict's reasons
+  // (it already names the exact field/value) rather than re-deriving them. Calls with no
+  // pass/fail verdict (apiVerdict returns null for those on purpose -- e.g. a bare location
+  // fetch) are informational only and left for the technical-evidence trace below, not shown
+  // here, so this list stays to the facts that actually moved the decision.
+  const signalFacts = apiCalls
+    .map((c) => ({ call: c, result: apiVerdict(c) }))
+    .filter((x) => x.result?.reason);
+
+  const stageLabel = (n, title) => (
+    <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", letterSpacing: 0.5, marginTop: 14, marginBottom: 4 }}>
+      {n} {title.toUpperCase()}
+    </div>
+  );
+
   return (
     <div className="incident-card">
       <div style={{ fontWeight: 700, marginBottom: 4 }}>{title}</div>
@@ -49,51 +64,108 @@ export default function IncidentCard({ incident, onChanged, compact }) {
         </span>
       </div>
 
-      <div className="evidence-grid">
-        {Object.entries(signals).map(([k, v]) => (
-          <div className="sig" key={k}>
-            <span className="k">{k}</span>
-            <span className="v">{v === null || v === undefined ? "—" : Math.round(v)}</span>
-          </div>
-        ))}
-      </div>
-
-      {Object.keys(scores).length > 0 && (
-        <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 6 }}>
-          hypothesis scores: {Object.entries(scores).map(([k, v]) => `${k}=${v.toFixed(1)}`).join("  ·  ")}
-        </div>
+      {stageLabel("①", "Signal — what was observed")}
+      {signalFacts.length > 0 ? (
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+          {signalFacts.map(({ call, result }, idx) => (
+            <li key={idx} style={{ color: result.verdict === "negative" ? "var(--red)" : result.verdict === "positive" ? "var(--teal)" : "inherit", marginBottom: 2 }}>
+              <strong style={{ color: "#111827" }}>{call.api.split(" (")[0]}:</strong> {result.reason}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p style={{ margin: 0, fontSize: 13, color: "#6b7280" }}>No distinguishing signal available.</p>
       )}
 
-      {weightsUsed && (
-        <details style={{ fontSize: 12, marginBottom: 8 }}>
-          <summary style={{ cursor: "pointer", color: "#6b7280" }}>
-            Weights used for this classification (Configuration page snapshot at the time)
-          </summary>
+      {stageLabel("②", "Insight — what it means")}
+      <p style={{ margin: 0, fontSize: 13 }}>
+        Classified as <strong className={`badge ${incident.classification}`} style={{ display: "inline" }}>{incident.classification}</strong>{" "}
+        with <strong>{incident.confidence_score?.toFixed(1)}%</strong> confidence, corroborated by{" "}
+        <strong>{incident.corroboration_count}</strong> independent signal source{incident.corroboration_count === 1 ? "" : "s"}.
+      </p>
+      {Object.keys(scores).length > 0 && (
+        <details style={{ fontSize: 12, marginTop: 4 }}>
+          <summary style={{ cursor: "pointer", color: "#6b7280" }}>How this score was computed</summary>
           <div style={{ marginTop: 6 }}>
-            {Object.entries(weightsUsed)
-              .filter(([k]) => k !== "thresholds" && k !== "corroboration_thresholds")
-              .map(([hyp, w]) => (
-                <div key={hyp} style={{ marginBottom: 4 }}>
-                  <strong>{hyp}:</strong>{" "}
-                  {Object.entries(w).map(([k, v]) => `${k}=${v}`).join(", ")}
+            <div className="evidence-grid">
+              {Object.entries(signals).map(([k, v]) => (
+                <div className="sig" key={k}>
+                  <span className="k">{k}</span>
+                  <span className="v">{v === null || v === undefined ? "—" : Math.round(v)}</span>
                 </div>
               ))}
-            <div>
-              <strong>thresholds:</strong>{" "}
-              {Object.entries(weightsUsed.thresholds || {}).map(([k, v]) => `${k}=${v}`).join(", ")}
             </div>
-            <div>
-              <strong>corroboration thresholds:</strong>{" "}
-              {Object.entries(weightsUsed.corroboration_thresholds || {}).map(([k, v]) => `${k}=${v}`).join(", ")}
+            <div style={{ fontSize: 12, color: "#6b7280", margin: "6px 0" }}>
+              hypothesis scores: {Object.entries(scores).map(([k, v]) => `${k}=${v.toFixed(1)}`).join("  ·  ")}
             </div>
+            {weightsUsed && (
+              <div style={{ fontSize: 12 }}>
+                {Object.entries(weightsUsed)
+                  .filter(([k]) => k !== "thresholds" && k !== "corroboration_thresholds")
+                  .map(([hyp, w]) => (
+                    <div key={hyp} style={{ marginBottom: 4 }}>
+                      <strong>{hyp}:</strong>{" "}
+                      {Object.entries(w).map(([k, v]) => `${k}=${v}`).join(", ")}
+                    </div>
+                  ))}
+                <div>
+                  <strong>thresholds:</strong>{" "}
+                  {Object.entries(weightsUsed.thresholds || {}).map(([k, v]) => `${k}=${v}`).join(", ")}
+                </div>
+                <div>
+                  <strong>corroboration thresholds:</strong>{" "}
+                  {Object.entries(weightsUsed.corroboration_thresholds || {}).map(([k, v]) => `${k}=${v}`).join(", ")}
+                </div>
+              </div>
+            )}
           </div>
         </details>
       )}
 
+      {incident.actions?.length > 0 && (
+        <>
+          {stageLabel("③", "Decision — why this response")}
+          {incident.actions.map((a) => (
+            <p key={a.id} style={{ margin: "0 0 4px", fontSize: 13, color: "#6b7280" }}>{a.reason}</p>
+          ))}
+        </>
+      )}
+
+      {incident.actions?.length > 0 && stageLabel("④", "Action — what happened")}
+      {incident.actions?.map((a) => (
+        <div className="action-row" key={a.id}>
+          <span>{ACTION_LABEL[a.action_type] || a.action_type}</span>
+          <span className={`status-pill ${a.status}`}>{a.status}</span>
+          {a.status === "pending-approval" && (
+            <>
+              <button className="btn" onClick={() => act(api.approveAction, a.id)}>Approve</button>
+              <button className="btn" onClick={() => act(api.rejectAction, a.id)}>Reject</button>
+            </>
+          )}
+          {a.status === "executed" && a.action_type === "suspend_sim" && (
+            <button className="btn" onClick={() => act(api.overrideAction, a.id)}>Override (reactivate)</button>
+          )}
+        </div>
+      ))}
+
+      {incident.status !== "resolved" && (
+        <div style={{ marginTop: 8 }}>
+          <button
+            className="btn"
+            onClick={async () => {
+              await api.resolveIncident(incident.id);
+              onChanged();
+            }}
+          >
+            Mark resolved
+          </button>
+        </div>
+      )}
+
       {apiCalls.length > 0 && (
-        <details style={{ fontSize: 12, marginBottom: 8 }}>
+        <details style={{ fontSize: 12, marginTop: 12 }}>
           <summary style={{ cursor: "pointer", color: "#6b7280" }}>
-            API calls made for this incident ({apiCalls.length})
+            Technical evidence — full API trace ({apiCalls.length} calls)
           </summary>
           <div style={{ marginTop: 6 }}>
             {apiCalls.map((c, idx) => {
@@ -161,37 +233,6 @@ export default function IncidentCard({ incident, onChanged, compact }) {
             })}
           </div>
         </details>
-      )}
-
-      {incident.actions?.map((a) => (
-        <div className="action-row" key={a.id}>
-          <span>{ACTION_LABEL[a.action_type] || a.action_type}</span>
-          <span className={`status-pill ${a.status}`}>{a.status}</span>
-          <span style={{ color: "#6b7280" }}>{a.reason}</span>
-          {a.status === "pending-approval" && (
-            <>
-              <button className="btn" onClick={() => act(api.approveAction, a.id)}>Approve</button>
-              <button className="btn" onClick={() => act(api.rejectAction, a.id)}>Reject</button>
-            </>
-          )}
-          {a.status === "executed" && a.action_type === "suspend_sim" && (
-            <button className="btn" onClick={() => act(api.overrideAction, a.id)}>Override (reactivate)</button>
-          )}
-        </div>
-      ))}
-
-      {incident.status !== "resolved" && (
-        <div style={{ marginTop: 8 }}>
-          <button
-            className="btn"
-            onClick={async () => {
-              await api.resolveIncident(incident.id);
-              onChanged();
-            }}
-          >
-            Mark resolved
-          </button>
-        </div>
       )}
     </div>
   );

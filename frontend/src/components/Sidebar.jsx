@@ -1,8 +1,9 @@
+// "Scenario Player" and "Map" were removed as top-level pages here: a device owner doesn't
+// browse scenarios (signals arrive remotely, see SignalSimulator.jsx), and the live map is
+// now part of the Dashboard itself rather than a separate place to go look for it.
 const PAGES = [
   { id: "dashboard", label: "Dashboard" },
   { id: "incidents", label: "Live Incidents" },
-  { id: "scenarios", label: "Scenario Player" },
-  { id: "map", label: "Map" },
   { id: "devices", label: "Device Registry" },
   { id: "audit", label: "Audit Log" },
   { id: "config", label: "Configuration" },

@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster";
 import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
+import { deviceStatus } from "../deviceStatus.js";
 
 // Mirrors the badge colors in styles.css so a device's marker matches its
 // incident-card color everywhere else in the dashboard (spec §9's severity
@@ -104,15 +105,15 @@ export default function MapView({ devices, incidents }) {
         weight: 2,
       });
 
+      const status = deviceStatus(incident, incidents);
       const popupLines = [
         `<strong>${d.asset_name}</strong>`,
         `${d.suburb}, ${d.state} ${d.postcode}`,
         d.criticality_tier === "safety-critical" ? `<span style="color:#b91c1c">safety-critical</span>` : "standard",
+        `status: <strong style="color:${status.color}">${status.label}</strong>`,
       ];
       if (incident) {
-        popupLines.push(`classification: <strong>${incident.classification}</strong>`);
-        popupLines.push(`status: ${incident.status}`);
-        popupLines.push(`confidence: ${incident.confidence_score?.toFixed(1)}%`);
+        popupLines.push(`classification: ${incident.classification} (confidence ${incident.confidence_score?.toFixed(1)}%)`);
         if (incident.group_incident_id) {
           const siblings = (membersByGroup[incident.group_incident_id] || [])
             .filter((m) => m.iccid !== d.iccid)
@@ -132,19 +133,13 @@ export default function MapView({ devices, incidents }) {
 
   return (
     <div>
-      <h2>Map</h2>
-      <p style={{ color: "#6b7280" }}>
-        One marker per device (only a device has a location — a correlated parent incident is
-        an abstraction over several devices and has no location of its own). Color = most recent
-        incident classification (grey = outage-caused, amber = device-fault/anomalous-usage/
-        insufficient-evidence, red = location-spoofed, teal = no incident yet). A dashed line/outline
-        connects devices sharing the same correlated parent incident, so e.g. Scenario 4's 4 sites
-        or Scenario 8's 2 separate outage groups are visibly distinct rather than just
-        coincidentally same-colored. When zoomed out far enough that nearby devices would
-        overlap, they collapse into a single numbered cluster badge — zoom in or click the
-        badge to split them apart. Click a marker for details.
+      <p style={{ color: "#6b7280", fontSize: 13, margin: "0 0 8px" }}>
+        Your fleet, live. One marker per device, colored by its current status (grey = outage,
+        amber = under review/dispatched, red = spoofing/suspended, teal = healthy). A dashed
+        line connects devices sharing the same correlated outage. Click a marker for details,
+        or a cluster badge to split out overlapping devices.
       </p>
-      <div ref={containerRef} style={{ height: 480, borderRadius: 10, border: "1px solid var(--border)" }} />
+      <div ref={containerRef} style={{ height: 420, borderRadius: 10, border: "1px solid var(--border)" }} />
     </div>
   );
 }

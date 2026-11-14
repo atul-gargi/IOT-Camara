@@ -1,0 +1,11 @@
+The underlying story is actually still intact and strong — it's just gotten buried. Here it is, stripped back to the point:
+
+**The problem (§1):** When a connected asset goes dark, nobody can quickly tell *why* — network outage, hardware fault, GPS spoofing/fraud, or usage-pattern theft — because the signals that would answer that live in two disconnected systems (Telstra network APIs, Cisco SIM management). Operators either ignore everything (miss real theft) or escalate everything (truck-roll on things that were just a known outage).
+
+**The pitch:** Continuum fuses both signal families into one triage engine that doesn't just alert — it classifies with a confidence score and *takes the remediation action itself* (suppress, dispatch, suspend SIM, escalate), with a safety-gated kill-switch so it's trustworthy enough to actually automate.
+
+**What happened to that story:** 8 scenarios is good engineering rigor (each one proves a distinct branch of the decision logic actually works), but presented flat, it reads as "here are 8 things our system can do" instead of "here is one expensive problem, and here's proof we solve it correctly even in the hard/conflicting cases." The scenarios are evidence, not the headline — but right now they're doing double duty as both, so the business case gets lost under the technical breadth.
+
+**The fix is narrative, not code:** lead with one line — "telcos and enterprises lose money two ways on this: truck-rolls dispatched for outages that weren't faults, and fraud/theft that goes undetected because nobody's watching usage+location together" — put a dollar/time figure on it if you have one, then walk 2-3 scenarios max live (one clean case, one conflicting-signal case to show it's not naive, one mass-outage case to show scale), and park the other 5 as "also validated, see appendix" rather than demoing all 8.
+
+Want me to rewrite `Demo_Script.md`'s opening and scenario selection around that framing, or is this more a "how we pitch it" conversation to have first?

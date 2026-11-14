@@ -411,6 +411,25 @@ An independent, skeptical review (Opus — reviewing the doc, all backend/fronte
 
 **What the review confirmed was genuinely solid**, so the next person calibrates correctly: the triage engine's pure-function design with injected weights, the signal-completeness gate, precedence-over-max-score (Scenario 5), FR-14's weight snapshotting, FR-15's real API trace, correct lon/lat ordering and haversine math in `geo.py`, correct `matchRate` direction, clean `try/finally` session handling everywhere with no raw SQL, and the deliberate, correctly-documented scope cut on the full incident-lifecycle state machine.
 
+### 16.8 Possible addition — healthcare cold-chain pivot (not started, 2026-11-14)
+
+A Gemini-authored brief ("Telstra TIF2026 API Availability Check - Google Gemini.pdf", kept at the repo root) proposes a healthcare/cold-chain use case — "Autonomous Cold-Chain Guardian for Critical Medical Transport" — built on the same 4 Telstra APIs Continuum already uses (Loss of Connectivity, Network Availability, Location Retrieval, Location Verification), framed as Signal → Insight → Decision → Action. Reviewed against the current codebase; **not implemented, held here as a possible future direction**, not committed work.
+
+**What already transfers for free** (genuine reuse, confirmed by reading the running code, not assumed):
+- The entire telecom "Signal" layer — all 4 adapters already wired in `scenario_player.py`.
+- Half the "Insight" layer — distinguishing local device failure vs. regional outage vs. spoofing/theft is already Continuum's core classification taxonomy (`device-fault` / `outage-caused` / `location-spoofed`), not something to build new.
+
+**Gaps that would need real new work, not a tweak, if this pivot were ever pursued:**
+1. **No payload/cargo telemetry signal.** Every existing signal (`O, TimeMatch, V, D, Dc, U, P, S`) is telecom/SIM-derived. "Container temperature and battery status" has no adapter, no ingestion path, not even simulated.
+2. **No predictive/time-to-breach modeling.** Continuum's triage is a snapshot classifier (weighted score on current signals). The use case needs a forward-looking projection ("breaches safe limits in 35 minutes based on thermal decay") — a different kind of model, not an extension of the §14 rubric.
+3. **No logistics Decision/Action step.** Continuum's action vocabulary (`suppress / dispatch_technician / suspend_sim / hold_for_review / contingency_escalation`) is entirely about the SIM/device itself. "Reroute to nearest alternate hospital/cold-storage depot" and "dispatch backup courier intercept coordinate" need a routing/capacity data source with no existing adapter.
+4. **Notifications target the wrong audience.** `Send SMS` currently pings the device (diagnostic ping). The use case needs to notify people — courier, receiving pharmacy manager.
+5. **Audit trail isn't tamper-evident.** `AuditLog` is plain mutable DB rows; a HIPAA/FDA-traceable pitch would want a signed, hash-chained ledger — a materially stronger bar, and it sharpens the existing §16.7 "no auth / wildcard CORS" gap from a hygiene nit into a real compliance exposure if PHI-adjacent framing is used.
+6. **`mobility_type` isn't fed into scoring yet.** Added to the Device Registry (fixed vs. mobile, for display) but `D`'s disagreement scoring doesn't weight by it yet — relevant because a moving cold-chain van is exactly the case where naive cell-tower-based location jitter would false-positive on ordinary handoffs (the PDF's own "Spatial-Temporal Sensor Fusion" complexity point).
+7. **No edge/offline story.** Continuum is pure cloud-side, scenario-replay driven; the PDF's "Blind Spot" complexity (local edge-agent buffering during the drop-out window itself) has no equivalent — a different architecture layer, not a gap in the current one.
+
+**If ever picked up**, the minimal slice to demo the full S→I→D→A loop without rebuilding the architecture: one new simulated "Cargo Sensor Telemetry" adapter + one new signal (temperature-trend / time-to-breach) + one new action (`reroute_shipment`) + one new scenario (cold-chain van drifting off corridor during a regional outage).
+
 ## 17. Diagram & Slide Generation Brief
 
 Explicit, unambiguous instructions for generating architecture diagrams and a pitch deck from this document — written so a reviewer (Copilot or otherwise) can act on it directly without re-deriving intent from prose. Every item below cites the section it must stay consistent with.

@@ -1,4 +1,6 @@
-export default function Dashboard({ incidents }) {
+import MapView from "./MapView.jsx";
+
+export default function Dashboard({ incidents, devices }) {
   const suppressed = incidents.filter((i) =>
     i.actions.some((a) => a.action_type === "suppress" && a.status === "executed")
   ).length;
@@ -18,8 +20,11 @@ export default function Dashboard({ incidents }) {
 
   return (
     <div>
-      <h2>Dashboard</h2>
-      <div className="stat-row">
+      {/* The live fleet map is the first thing a device owner should see -- "are my devices
+          okay right now" -- rather than something tucked away on its own separate page. */}
+      <MapView devices={devices} incidents={incidents} />
+
+      <div className="stat-row" style={{ marginTop: 20 }}>
         <div className="stat-tile">
           <div className="value">{incidents.length}</div>
           <div className="label">Total incidents</div>
@@ -52,7 +57,7 @@ export default function Dashboard({ incidents }) {
         </div>
       </div>
       {incidents.length === 0 && (
-        <p style={{ color: "#6b7280" }}>No incidents yet — run a scenario from Scenario Player.</p>
+        <p style={{ color: "#6b7280" }}>No incidents yet — signals will appear here as they arrive.</p>
       )}
     </div>
   );
