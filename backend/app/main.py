@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.db import init_db
 from app.seed_data import seed_devices
-from app.routers import scenarios, incidents, devices, audit, actions, config
+from app.routers import scenarios, incidents, devices, audit, actions, config, device_continuity_risk
 
 app = FastAPI(title="Continuum", description="Network-Intelligence Resilience & Fraud Response")
 
@@ -23,6 +23,7 @@ app.include_router(devices.router)
 app.include_router(audit.router)
 app.include_router(actions.router)
 app.include_router(config.router)
+app.include_router(device_continuity_risk.router)
 
 
 @app.on_event("startup")

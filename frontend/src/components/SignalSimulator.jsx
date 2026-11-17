@@ -33,7 +33,10 @@ export default function SignalSimulator({ scenarios, onChanged }) {
       {open && (
         <div
           style={{
-            position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 20,
+            // Leaflet's own panes/zoom controls use z-index up to 1000 (see MapView.jsx,
+            // now rendered on the same Dashboard page) -- this has to clear that, not just
+            // sit above ordinary page content.
+            position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 2000,
             background: "white", border: "1px solid var(--border)", borderRadius: 8,
             boxShadow: "0 8px 24px rgba(0,0,0,0.12)", width: 360, maxHeight: 420, overflowY: "auto",
             padding: 8,
