@@ -58,9 +58,9 @@ across four distinct, realistic incident classes, using real API contracts (live
 | FR-2 | System shall check for overlapping outage windows/areas via Network Availability (suburb/state/postcode → WKT multipolygon) |
 | FR-3 | System shall retrieve and verify device location via Location Retrieval / Location Verification (circle/polygon, `matchRate`) |
 | FR-4 | System shall retrieve SIM usage and session data via Cisco Control Center (`Get Device Usage`, `Get Device Usage by Zone`, `Get Session Details`) |
-| FR-5 | System shall normalize all location sources into GeoJSON and compute a 3-way location agreement score |
+| FR-5 | System shall normalize all location sources into GeoJSON and compute location-overlap scores (outage overlap, position-overlap stationarity, Location Verification matchRate) using one shared formula (§9/§14.1 -- superseded a planned 3-way location-agreement score across Telstra/Cisco/device-GPS, removed per §16.9 once 2 of those 3 sources were found to have no real API backing) |
 | FR-6 | System shall maintain a Device Registry resolving ICCID ↔ MSISDN ↔ session IP ↔ asset metadata ↔ expected geofence |
-| FR-7 | System shall classify each incident into one of: `outage-caused`, `device-fault`, `location-spoofed`, `anomalous-usage`, `insufficient-evidence`, with a numeric confidence score and a listed evidence trail |
+| FR-7 | System shall classify each incident into one of: `outage-caused`, `device-fault`, `location-identity-inconsistency`, `anomalous-usage`, `insufficient-evidence`, with a numeric confidence score and a listed evidence trail |
 | FR-8 | System shall correlate multiple simultaneous connectivity-loss events within a single outage polygon into one parent incident, rather than raising duplicate incidents |
 | FR-9 | System shall execute an automated action per classification: suppress / dispatch technician / suspend SIM (`Edit Device Details`) / hold for human review / escalate with contingency actions |
 | FR-10 | System shall auto-resolve a parent incident when connectivity is restored for all correlated devices, logging total downtime |
@@ -112,7 +112,7 @@ criticality_tier (e.g. safety-critical, standard)
 | # | Scenario | Location | Trigger | Expected classification | Expected action |
 |---|---|---|---|---|---|
 | 1 | Planned maintenance | Melbourne CBD, VIC 3000 | SIM drops; Network Availability shows a **planned**, current outage window covering the area | `outage-caused` (high confidence) | Suppress — no ticket raised |
-| 2 | GPS spoofing / cargo theft | Port Botany, NSW 2036 | Truck's app reports GPS inside depot; Location Verification returns `FALSE`; Cisco usage shows a data spike | `location-spoofed` (100.0% confidence, corroboration 3 — see §14.4) | **Automated SIM suspension** via Edit Device Details; audit log entry |
+| 2 | Possible cargo theft / SIM-asset separation | Port Botany, NSW 2036 | Truck's app claims it's inside the depot; Location Verification returns `FALSE` against the registered geofence; Cisco usage shows a data spike plus a roaming change | `location-identity-inconsistency` (100.0% confidence, corroboration 2 — see §14.4) | SIM suspension recommended, always held `pending-approval` (§15.1) — never auto-executed |
 | 3 | Hardware fault | Fremantle, WA 6160 | SIM drops; no matching outage; last known location stationary at customer site; Send SMS diagnostic ping fails | `device-fault` | Dispatch technician ticket |
 | 4 | Unplanned mass outage | Regional NSW (flood-affected) | 15–20 SIMs across multiple sites drop simultaneously; Network Availability shows a **current, unplanned** outage with no scheduled end time | `outage-caused`, but **correlated** into one parent incident | Escalate (not suppress): reroute affected deliveries, prioritize backup-power alerts for safety-critical sites, track restoration, auto-resolve + log total downtime when connectivity returns |
 
@@ -144,8 +144,9 @@ Each scenario is a versioned JSON config consumed by the Scenario Player (FR-12)
 │ TRIAGE / SCORING ENGINE                                             │
 │  - Event correlation (groups simultaneous events inside one         │
 │    outage polygon into a single parent incident)                   │
-│  - Classification: outage-caused | device-fault | location-spoofed  │
-│    | anomalous-usage | insufficient-evidence                        │
+│  - Classification: outage-caused | device-fault |                   │
+│    location-identity-inconsistency | anomalous-usage |              │
+│    insufficient-evidence                                            │
 │  - Confidence score + evidence trail                                │
 └───────────────────────────┬───────────────────────────────────────┘
                             ▼
@@ -224,11 +225,12 @@ Every signal is normalized to a 0–100 scale (or a boolean) before scoring, so 
 | Outage overlap | `O` | Network Availability ∩ device site (matchRate formula, §9) | 0–100 | % of device's expected area inside the outage polygon |
 | Outage time match | `TimeMatch` | Network Availability | 0 or 100 | 100 if connectivity-loss timestamp falls inside the outage window |
 | Outage planned flag | `Planned` | Network Availability | boolean | Does not affect classification score — only affects the *action* (suppress vs. escalate), see §14.4 |
-| Location verification mismatch | `V` | Location Verification | 0–100 | `TRUE`→0, `PARTIAL`→`100 − matchRate`, `FALSE`→100 |
-| 3-way location disagreement | `D` | Geo-normalization module (§9) across CAMARA / Cisco session / device GPS | 0–100 | 0 = all three agree, 100 = all three diverge |
+| Location verification mismatch | `V` | Location Verification, checked against the device's own registered `expected_geofence` | 0–100 | `TRUE`→0, `PARTIAL`→`100 − matchRate`, `FALSE`→100 |
 | Usage anomaly severity | `U` | Cisco `Get Device Usage` / `Get Device Usage by Zone` | 0–100 | Zero-usage → 100; data-spike → scaled by z-score vs. baseline; roaming-change → partial contribution |
 | SMS ping result | `P` | Cisco `Send SMS` diagnostic | 0, 100, or `null` | Fail→100, Success→0, `null` if not attempted (excluded from scoring, not treated as 0) |
-| Location stationarity | `S` | Location Retrieval, compared across recent lookups | 0–100 | 100 = location unchanged across the lookback window (consistent with "sitting dead," not "moving while reporting") |
+| Location stationarity | `S` | Location Retrieval, compared against Continuum's own record of the device's last reading | 0–100 | 100 = network-measured location unchanged since last lookup; only meaningful for `mobility_type="fixed"` assets, `null` for mobile ones — a moving truck isn't "stationary" by failing to overlap, that's it doing its job |
+
+**§16.9/§16.10 note:** an earlier revision of this table also carried a "3-way location disagreement" signal `D` (CAMARA location vs. a Cisco "session location" vs. device-self-reported GPS) and a derived pairwise distance `Dc`, used as a third corroboration source. Both were removed (2026-11-19/20): Cisco Control Center's real, documented `Get Session Details` response has no location field at all, and device-reported GPS had no real ingestion path in this architecture either — both were simulation-only inputs with zero adapter backing. `V` already performs the real version of that check (network-measured location vs. the device's own registered geofence), so nothing was lost by removing the fabricated signal; only 2 real signals (`V`, `U`) now exist, not 3.
 
 **Signal-completeness gate:** each hypothesis below lists its *required* signals. If a required signal is missing, stale (beyond the API's `maxAge`), or errored, that hypothesis is not scored (`null`), not scored-as-zero. If every hypothesis ends up unscored, the incident is `insufficient-evidence` by construction, not by a low score.
 
@@ -239,16 +241,20 @@ Rather than one composite confidence score, each candidate classification gets i
 | Hypothesis | Required signals | Formula | Threshold | Scenario it validates |
 |---|---|---|---|---|
 | `outage-caused` | `O`, `TimeMatch` | `0.6·O + 0.25·TimeMatch + 0.15·(100−U)` | ≥ 85 | 1 (Melbourne), 4 (Regional NSW) |
-| `location-spoofed` | `V`, `D` | `0.5·V + 0.3·D + 0.2·U` | ≥ 90 | 2 (Port Botany, actual 100.0% — see §14.4) |
-| `device-fault` | `P`, `O` | `0.4·P + 0.3·(100−O) + 0.3·S` | ≥ 80 | 3 (Fremantle) |
-| `anomalous-usage` | `U`, `D` | `0.7·U + 0.3·(100−D)` | ≥ 75, **and only evaluated if `location-spoofed` < 90** | (no current scenario — net-new branch, flagged for a Scenario 5 candidate) |
+| `location-identity-inconsistency` | `V` | `0.75·V + 0.25·U` | ≥ 90 | 2 (Port Botany, actual 100.0% — see §14.4) |
+| `device-fault` | `P`, `O` | `0.4·P + 0.3·(100−O) + 0.3·S`, **and** `P ≥ 70` **and** `O ≤ 20` each individually (not just the weighted average — see the finding #2 note below) | ≥ 80 | 3 (Fremantle) |
+| `anomalous-usage` | `U`, `V` | `0.7·U + 0.3·(100−V)` | ≥ 75, **and only evaluated if `location-identity-inconsistency` < 90** | 6 (anomalous usage) |
+
+**Renamed from `location-spoofed` (Copilot review 2026-11-19, finding #1):** a network-measured location mismatch does not, by itself, prove GPS spoofing, fraud, or theft — it is equally consistent with legitimate asset movement, a stale `expected_geofence` registry entry, or a benign SIM/device pairing change. `location-identity-inconsistency` names what the evidence actually shows (a mismatch between where the network says a device is and where it's registered to be); `triage.derive_sub_reason()` attaches a heuristic, clearly-labeled best guess (`possible_asset_movement` / `possible_tampering` / `unexpected_location`) for the evidence panel, never presented as a separately-proven fact. See §15 for why this classification alone never auto-executes an action regardless of score.
+
+**`device-fault`'s added floor (Copilot review 2026-11-19, finding #2):** a failed SMS diagnostic ping has several benign causes of its own (SMS barring, roaming restrictions, delayed delivery, device configuration) and is not decisive by itself. The weighted formula alone could theoretically clear threshold through some other combination without a genuinely failed ping or a genuinely absent outage both being true; the explicit `P ≥ 70 AND O ≤ 20` floor closes that gap by requiring both to independently hold, on top of the weighted score still having to clear 80.
 
 ### 14.3 Precedence and conflict handling
 
 It's possible for more than one hypothesis to clear its threshold at once (e.g., a device sits inside a real outage polygon *and* shows a usage spike coincidentally). Resolve by **fixed severity precedence**, not by picking the raw highest score — a missed fraud/safety case is more costly than a suppressed false alarm:
 
 ```
-location-spoofed  >  device-fault  >  anomalous-usage  >  outage-caused  >  insufficient-evidence
+location-identity-inconsistency  >  device-fault  >  anomalous-usage  >  outage-caused  >  insufficient-evidence
 ```
 
 Algorithm:
@@ -260,26 +266,24 @@ Algorithm:
 
 ### 14.4 Worked validation against the 4 demo scenarios
 
-**Corrected 2026-11-14** — the table below was regenerated directly from `run_self_test.py`'s actual output after an independent review (Opus) found the original hand-calculated numbers were arithmetically wrong in every core row, including Scenario 2 (where the stated ≈92.5 was actually *below* the 90 threshold on the doc's own inputs — the table was, by its own numbers, disproving the rubric it was meant to validate). See §16.7 for the finding.
+**Regenerated 2026-11-20** directly from `run_self_test.py`'s actual output, after the `D`/`Dc`/device-GPS removal and the Copilot review rename (§16.9/§16.10) — the table below reflects the current 2-signal rubric, not the earlier 3-way-disagreement version.
 
-| # | Scenario | `O` | `V` | `D` | `U` | `P` | `S` | Confidence (actual, self-test) | Classification | Action driver |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | Melbourne (planned) | 100 | — | — | ~5 | — | — | `outage-caused` **99.5** | `outage-caused` | `Planned=true` → suppress |
-| 2 | Port Botany (spoof) | 0 | 100 (`FALSE`) | 100 | 100 | — | — | `location-spoofed` **100.0** | `location-spoofed` | → suspend SIM (subject to §14.6 gate) — corroboration 3 |
-| 3 | Fremantle (fault) | ~5 | — | — | 0 | 100 | 100 | `device-fault` **100.0** | `device-fault` | → dispatch technician |
-| 4 | Regional NSW (mass, unplanned) | 100 (per site) | — | — | 0 | — | — | `outage-caused` **100.0** (per site & parent) | `outage-caused`, correlated into 1 parent incident | `Planned=false` → escalate + contingency, not suppress |
+| # | Scenario | `O` | `V` | `U` | `P` | `S` | Confidence (actual, self-test) | Classification | Action driver |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Melbourne (planned) | 100 | — | ~5 | — | — | `outage-caused` **99.5** | `outage-caused` | `Planned=true` → suppress |
+| 2 | Port Botany | 0 | 100 (`FALSE`) | 100 | — | — | `location-identity-inconsistency` **100.0** | `location-identity-inconsistency` | → suspend SIM recommended, always `pending-approval` (§15) — corroboration 2 |
+| 3 | Fremantle (fault) | 0 | — | 0 | 100 | 100 | `device-fault` **100.0** | `device-fault` | → dispatch technician |
+| 4 | Regional NSW (mass, unplanned) | 100 (per site) | — | 0 | — | — | `outage-caused` **100.0** (per site & parent) | `outage-caused`, correlated into 1 parent incident | `Planned=false` → escalate + contingency, not suppress |
 
-The Scenario 2/5 confidence values above also reflect the §15.1 corroboration-source fix (see §16.7): source C is now the Cisco-session-vs-device-GPS distance specifically (`Dc`), not the overall 3-way `D`, which previously double-counted the same evidence `V` already measures.
+This confirms the rubric reproduces every scenario's expected classification from §8 without hand-tuning per scenario, and gives §14.3's precedence rule something concrete to arbitrate if a scenario deliberately engineers a conflict (e.g., outage + location-identity-inconsistency signals both present).
 
-This confirms the rubric reproduces every scenario's expected classification from §8 without hand-tuning per scenario, and gives §14.3's precedence rule something concrete to arbitrate if a 5th scenario deliberately engineers a conflict (e.g., outage + spoof signals both present).
-
-**Scenario 5 (engineered conflict, implemented and verified — `backend/scenarios/scenario_5_conflicting_signals.json`):** forces `outage-caused` (score 92.4) to beat `location-spoofed` (score 90.1) on raw score while both clear their own threshold. The engine still selects `location-spoofed`, proving §14.3's precedence rule overrides naive max-score selection, not just exists on paper. Run on two devices with identical signals — a standard asset and a safety-critical one — it also proves §15.3's safety-critical gate independently of classification: both get the same classification and confidence, but only the standard asset auto-suspends; the safety-critical one is held `pending-approval`.
+**Scenario 5 (engineered conflict — `backend/scenarios/scenario_5_conflicting_signals.json`):** forces `outage-caused` (score 92.4) to beat `location-identity-inconsistency` (score 90.4) on raw score while both clear their own threshold. The engine still selects `location-identity-inconsistency`, proving §14.3's precedence rule overrides naive max-score selection, not just exists on paper. Run on two devices with identical signals — a standard asset and a safety-critical one — both land on `pending-approval` identically (§15.3's suspend-always-approval-gated policy, updated 2026-11-19), with the safety-critical asset additionally carrying the explicit §15.3 exception called out in its reason string.
 
 ### 14.5 Rationale & Validation Status — is this an industry standard?
 
 No. Only one piece of this rubric is standards-derived: the overlap formula `matchRate = (R ∩ N) / N × 100` is taken directly from the CAMARA Location Verification spec itself. Every weight (0.5/0.3/0.2, 0.4/0.3/0.3, 0.6/0.25/0.15, 0.7/0.3) and every threshold (85/90/80/75) in §14.2 is a **hand-tuned heuristic rubric**, not a published cross-vendor standard for fusing CAMARA + Cisco Control Center signals — no such standard exists. That fusion logic is this project's actual IP.
 
-**How the weights were decided:** domain reasoning first (which signal is most diagnostic for a given hypothesis gets the highest weight — e.g. `V`, Telstra's own direct network-vs-claimed-location check, leads `location-spoofed` because it's the most authoritative first-party signal; `U`, usage anomaly, gets the lowest weight in that same formula because a data spike alone has too many innocent explanations), then calibrated by hand until all 5 demo scenarios (§8, §14.4 Scenario 5) reproduced their intended classification.
+**How the weights were decided:** domain reasoning first (which signal is most diagnostic for a given hypothesis gets the highest weight — e.g. `V`, Telstra's own direct network-vs-expected-location check, leads `location-identity-inconsistency` because it's the most authoritative first-party signal; `U`, usage anomaly, gets the lower weight in that same formula because a data spike alone has too many innocent explanations), then calibrated by hand until all demo scenarios (§8, §14.4 Scenario 5) reproduced their intended classification.
 
 **What this is not:** statistically fitted against historical incident data (none exists for a hackathon POC), backtested for false-positive/false-negative rates, or sensitivity-tested for how the classification shifts if a weight moves by ±0.1. Treat it as a transparent, inspectable starting point for a production calibration pass — a genuine strength for a pitch (every suspend decision is explainable in one sentence) but not a claim of statistical rigor.
 
@@ -287,27 +291,19 @@ No. Only one piece of this rubric is standards-derived: the overlap formula `mat
 
 ### 14.6 Link to action safety
 
-The scoring model alone is not sufficient to authorize an automated action — §15 adds a *separate* gate on top of classification: minimum independent-signal corroboration count, safety-critical asset override, and idempotency, before `location-spoofed` is allowed to trigger an actual `Edit Device Details` suspend call. Classification answers "what happened"; the action-safety policy answers "are we allowed to act on it automatically."
+The scoring model alone is not sufficient to authorize an automated action — §15 adds a *separate* gate on top of classification. Classification answers "what happened"; the action-safety policy answers "are we allowed to act on it automatically," and for `suspend_sim` specifically, the answer is now unconditionally no (§15.1).
 
 ## 15. Action Safety Policy (automation guardrails)
 
 Resolves Backlog item 16.2. Addresses the biggest real-world risk Copilot flagged: FR-9's automated SIM suspension and technician dispatch are also the POC's riskiest feature, since they act on the world rather than just alerting. This policy sits **between** the classification engine (§14) and the Action Executor (§9) — classification can clear its threshold and still be blocked from auto-executing if this policy doesn't pass.
 
-### 15.1 Corroboration-count rule (closes the "single-signal trigger" gap)
+### 15.1 Suspend SIM is always approval-gated (§15.3 policy update, Copilot review 2026-11-19, finding #3)
 
-A classification score clearing its threshold (§14.2) is necessary but not sufficient to auto-execute a punitive action. Define three **independent evidence sources** (independent because they come from different APIs/data paths, not derived from each other):
+`suspend_sim` **never auto-executes, under any circumstances** — regardless of classification score, corroboration count, or asset criticality tier. It is always created as `pending-approval` and requires an explicit human **Approve** click in the dashboard before the Action Executor calls Cisco's `Edit Device Details`.
 
-| Source | Signal | Independent because |
-|---|---|---|
-| A | Telstra Location Verification mismatch (`V` ≥ 70) | Telstra network-side, CAMARA-contract |
-| B | Cisco usage anomaly (`U` ≥ 60) | Cisco SIM-usage data, behavioral not locational |
-| C | Cisco session-location vs. device-GPS mismatch (`Dc` — a standalone pairwise distance, deliberately **not** the same figure as the 3-way `D` used in the score formula above) | Cisco network-session data, independent of Telstra's own location stack |
+Rationale (from the review): a `location-identity-inconsistency` classification, even with both real signals (`V`, `U`) firing, is corroborating evidence that something is worth a human looking at — not proof of a compromised SIM. Legitimate causes that produce the identical signal pattern include asset reassignment, firmware deployment, a mobile asset crossing a boundary, a replacement SIM/device pairing, temporary roaming, or a stale asset registry. Auto-suspending on evidence that strong but still ambiguous was "probably the riskiest part of the proposal."
 
-**Rule:** auto-execution of `location-spoofed`'s suspend action requires the classification score ≥ 90 (§14.2) **and** at least 2 of {A, B, C} independently firing. A single strong signal (e.g. `V` alone driving the whole score via its 0.5 weight) is not enough on its own — this directly closes the gap Copilot identified, where a weighted formula could mathematically clear threshold off one dominant signal.
-
-*Implementation history:* the first implementation approximated C using the overall 3-way `D` instead of a Cisco-only distance — since `D` is itself largely driven by the Telstra-vs-GPS gap, this let `V` and the corroboration source C be the same evidence counted twice, undermining the rule's actual purpose. An independent review (Opus, §16.7) caught this; fixed by introducing `Dc` (`geo.pairwise_disagreement_km_scaled`) as a genuinely separate Cisco-only measurement — see `backend/app/geo.py` and `backend/app/scenario_player.py`.
-
-If classification clears but corroboration count = 1 → route to **`pending-approval`** (held for human review, not executed) rather than blocking the incident entirely — the evidence is suggestive, just not sufficient to act alone.
+*Implementation history:* an earlier version auto-executed `suspend_sim` once a **corroboration-count rule** was satisfied — ≥2 of a small set of evidence sources (originally 3, including a `V`/Cisco-session/device-GPS 3-way comparison; later 2, `V` and `U`, after that 3rd source was found to be fabricated — see §16.9) — on a non-safety-critical asset, with safety-critical assets routed to `pending-approval` instead. The Copilot review's finding #3 argued this threshold, even fixed, was still not a safe bar for an irreversible real-world action on ambiguous evidence; the policy was changed to approval-gate every tier, not just safety-critical assets. The corroboration count is still computed and shown in the evidence panel and the action's reason string, for transparency and operator context — it's just no longer a gate on its own.
 
 ### 15.2 Per-action risk tiers
 
@@ -316,14 +312,14 @@ Not every action carries the same risk, so the gate is proportional:
 | Action | Risk | Gate required |
 |---|---|---|
 | Suppress ticket (`outage-caused`) | None — no effect on the asset | Classification threshold only |
-| Dispatch technician (`device-fault`) | Low — cost, no service disruption | Classification threshold + idempotency guard (§15.4) |
+| Dispatch technician (`device-fault`) | Low — cost, no service disruption | Classification threshold (+ the §14.2 individual-floor requirement) + idempotency guard (§15.4) |
 | Contingency escalation (`outage-caused`, mass/unplanned) | Low-medium — reroute/alert, reversible | Classification threshold + idempotency guard |
 | Hold for human review (`anomalous-usage`) | N/A — never auto-executes by definition | No action executor call; always a human queue item |
-| **Suspend SIM** (`location-spoofed`) | **High — cuts real connectivity to a real asset** | Classification ≥ 90 **and** corroboration ≥ 2 (§15.1) **and** criticality gate (§15.3) **and** kill-switch enabled (§15.5) **and** idempotency guard (§15.4) |
+| **Suspend SIM** (`location-identity-inconsistency`) | **High — cuts real connectivity to a real asset** | **Always `pending-approval` (§15.1)** + kill-switch enabled once approved (§15.5) + idempotency guard (§15.4) |
 
 ### 15.3 Safety-critical asset exception
 
-If the Device Registry's `criticality_tier = safety-critical` (§7) for the affected asset, **suspend is never auto-executed regardless of score or corroboration** — the action is created as `pending-approval` and requires an explicit operator confirmation in the dashboard before the Action Executor calls `Edit Device Details`. Rationale: a false-positive suspend on a safety-critical asset (e.g. a cold-chain sensor keeping pharma compliant, or a utility's remote cutoff) can itself cause the harm the system exists to prevent — the cost of a delayed human-confirmed suspend is lower than the cost of a wrong automatic one.
+If the Device Registry's `criticality_tier = safety-critical` (§7) for the affected asset, the `pending-approval` reason string explicitly calls out the safety-critical exception, on top of the §15.1 blanket approval-gate that already applies to every asset tier. Rationale: a false-positive suspend on a safety-critical asset (e.g. a cold-chain sensor keeping pharma compliant, or a utility's remote cutoff) can itself cause the harm the system exists to prevent, so the reason it's held is surfaced explicitly rather than folded into the same generic message every other asset gets.
 
 ### 15.4 Idempotency guard
 
@@ -337,9 +333,20 @@ This prevents the triage engine re-evaluating the same incident (e.g. on a retry
 
 - A system-wide config flag (`AUTO_REMEDIATION_ENABLED`) gates **all** automated actions above the "suppress" tier. When disabled, every incident that would have auto-executed instead lands in `pending-approval`, with the reason it would have fired still shown in the evidence panel.
 - Every executed automated action is reversible from the dashboard: an operator can trigger an explicit **Override** (e.g. re-activate a suspended SIM via `Edit Device Details`), which is itself logged as a distinct audit entry (`status = overridden`, with operator identity and reason), not a silent undo.
-- `pending-approval` items (from §15.1's single-signal case or §15.3's safety-critical case) require an explicit **Approve** or **Reject** from the dashboard; neither is automatic.
+- `pending-approval` items (every `suspend_sim`, per §15.1, plus anything the kill-switch blocked) require an explicit **Approve** or **Reject** from the dashboard; neither is automatic.
 
 Note: this policy references "pending-approval" / "executed" / "overridden" as per-action status values on the action log, which is a narrower, local concept than the full incident lifecycle state machine Copilot also flagged (candidate → classified → suppressed/escalated/active → resolved). That broader state machine is explicitly deferred — see Backlog 16.3 — as not required for the hackathon scope; this policy only needed a status field on individual *actions*, not the full incident lifecycle, to be coherent.
+
+### 15.6 Two audit layers (Copilot review 2026-11-19, finding #5)
+
+An earlier description said every automated action is "logged against Cisco's `Get Device Audit History` pattern" — that's imprecise. `Get Device Audit History` is Cisco's own record of device/SIM state changes; it independently confirms that a status change actually happened on the SIM, but it carries none of Continuum's own decision context. Two distinct audit layers exist, and should be described as such:
+
+| Layer | Holds | Where |
+|---|---|---|
+| **Continuum decision audit** | Event ID, raw API evidence, signal values, hypothesis scores, thresholds, the exact `weights_used` snapshot (FR-14), operator identity, approval/rejection, action status | `Incident.evidence_json` + the `audit_log` table (`AuditLog` rows per action: `action.pending_approval`, `action.approved`, `action.rejected`, `action.overridden`, `action.executed`, `action.duplicate_suppressed`) |
+| **CCC device audit** | Independent confirmation that the SIM/device status change actually occurred | Cisco's own `Get Device Audit History`; in this POC, `edit_device_details`'s response is captured into the `action.approved` audit-log entry's `ccc_device_audit` field as a stand-in, since no live Cisco audit endpoint is reachable |
+
+The distinction matters because the two can disagree (e.g. Continuum believes it suspended a SIM but the Cisco call silently failed) — a single merged "audit trail" claim would hide that possibility.
 
 ## 16. Backlog — Actions from Copilot Review (2026-11-13)
 
@@ -417,7 +424,7 @@ A Gemini-authored brief ("Telstra TIF2026 API Availability Check - Google Gemini
 
 **What already transfers for free** (genuine reuse, confirmed by reading the running code, not assumed):
 - The entire telecom "Signal" layer — all 4 adapters already wired in `scenario_player.py`.
-- Half the "Insight" layer — distinguishing local device failure vs. regional outage vs. spoofing/theft is already Continuum's core classification taxonomy (`device-fault` / `outage-caused` / `location-spoofed`), not something to build new.
+- Half the "Insight" layer — distinguishing local device failure vs. regional outage vs. a location/identity mismatch is already Continuum's core classification taxonomy (`device-fault` / `outage-caused` / `location-identity-inconsistency`), not something to build new.
 
 **Gaps that would need real new work, not a tweak, if this pivot were ever pursued:**
 1. **No payload/cargo telemetry signal.** Every existing signal (`O, TimeMatch, V, D, Dc, U, P, S`) is telecom/SIM-derived. "Container temperature and battery status" has no adapter, no ingestion path, not even simulated.
@@ -429,6 +436,60 @@ A Gemini-authored brief ("Telstra TIF2026 API Availability Check - Google Gemini
 7. **No edge/offline story.** Continuum is pure cloud-side, scenario-replay driven; the PDF's "Blind Spot" complexity (local edge-agent buffering during the drop-out window itself) has no equivalent — a different architecture layer, not a gap in the current one.
 
 **If ever picked up**, the minimal slice to demo the full S→I→D→A loop without rebuilding the architecture: one new simulated "Cargo Sensor Telemetry" adapter + one new signal (temperature-trend / time-to-breach) + one new action (`reroute_shipment`) + one new scenario (cold-chain van drifting off corridor during a regional outage).
+
+### 16.9 Location-signal honesty pass: real `S`, removed fabricated `D`/`Dc` (2026-11-19/20)
+
+Two related fixes, found by questioning where location evidence actually comes from rather than trusting field names:
+
+**`S` (stationary) was pure scripted input with zero API backing** -- `scenario_player.py` read `event.get("stationary")` directly, no adapter call at all. Fixed: `S` is now derived from a real position-overlap check -- `Device` gained `last_known_lat/lon/radius_m/at` (Continuum's own memory of each device's last Telstra Location Retrieval reading; CAMARA's API is a single snapshot with no history of its own), compared via `geo.area_overlap_percent()` (the same `(R∩N)/N*100` matchRate formula used everywhere else, not raw center-distance, so a reading that simply got more precise doesn't register as "moved"). Bootstrapped from the device's registered `expected_geofence` on a first-ever reading. Critically, **`S` is only computed for `mobility_type="fixed"` devices** -- a mobile asset (truck) is expected to be somewhere different each reading, so "it moved" isn't fault corroboration for one; `S` stays `None` (excluded from the formula, never guessed) for mobile devices. Also fixed `D`'s (location-spoofed's 3-way disagreement, before it was removed entirely -- see below) center-distance math to account for Telstra's stated radius while it still existed. Scenario 3 was split into two devices (`ICCID-FRE-0003`, fixed; `ICCID-FRE-0010`, mobile, new) with identical fault symptoms -- the mobile device's score lands at 70 (below the 80 threshold, since `S` can't corroborate it), correctly resolving to `insufficient-evidence`/`hold_for_review` instead of an automatic dispatch. This is the intended, honest outcome of having one less usable signal, not a bug.
+
+**`D`/`Dc` (3-way location disagreement, used in location-spoofed and anomalous-usage) were removed entirely.** They compared Telstra's network point against a "Cisco session location" and a device-self-reported GPS point. Checked against Cisco's actual documented API (developer.cisco.com/docs/control-center/get-session-details/): **Get Session Details returns only `iccid`, `dateSessionStarted`, `dateSessionEnded`, `ipAddress`, `ipv6Address` -- no location field exists on this API at all.** `cisco_adapter.get_session_details()`'s `sessionLocation` field was fabricated, not a simulation of anything Cisco's real API does. Separately, device-reported GPS had no ingestion path of its own either (read straight off scenario config, no adapter, no trace) -- in a real deployment it would need a third-party integration (whatever platform the device/app itself reports GPS to) entirely outside Telstra CAMARA + Cisco Control Center's scope.
+
+The fix is not a patch, it's a removal: `V` (CAMARA Location Verification, checked against the device's own registered `expected_geofence`) already answers "is this device where it should be" natively and correctly, with **no external GPS dependency at all** -- it was redundant scaffolding re-deriving, worse, a check `V` already did. `score_spoof` is now `V*V_w + U*U_w` (weights rebalanced 0.75/0.25, from 0.50/0.30/0.20 with `D` dropped); `score_usage` (anomalous-usage) now uses `(100-V)` where it used `(100-D)`; `corroboration_count` now requires **both** `V` and `U` to fire (2 of 2, not 2 of 3 -- a stricter bar, honestly grounded in only 2 real signals existing). `geo.three_way_disagreement`, `geo.pairwise_disagreement_km_scaled`, and the frontend's `LocationDisagreementDiagram.jsx` were deleted as dead code rather than left unused. `cisco_adapter.get_session_details()` now returns only the real, documented fields. Scenario 5 (the engineered precedence-vs-raw-score test) needed its weights/usage numbers re-derived from scratch, since removing `D` changed where the outage-vs-spoof score crossover sits -- re-verified via `run_self_test.py` to still demonstrate the same thing (outage's raw score higher, location-spoofed still wins on precedence).
+
+**Still open, not addressed by this pass:** a stale `WeightConfig` DB row saved before this change (via the Configuration UI) would be missing the new `anomalous-usage.V_inv` key and still carry the old `location-spoofed.D`/`corroboration_thresholds.D` keys -- `weights_config.get_weights()` doesn't validate on read, only on write, so a pre-existing custom config could 500 at classification time. No migration was written for this (hackathon POC, no real user base yet) -- delete `continuum.db` / reset Configuration to defaults after pulling this change. **This same caveat now also applies to §16.10's `location-spoofed` → `location-identity-inconsistency` rename** -- a stale config saved between these two passes would carry neither the old `D` keys nor the new hypothesis name; the same reset-to-defaults remedy applies.
+
+### 16.10 Copilot review response: rename the fraud hypothesis, gate suspend on approval always, tighten device-fault, label evidence sources (2026-11-19)
+
+A second external review (Copilot, reviewing `Use_Case_Writeup.md` against Telstra IoT Fest guidance) flagged two overstated technical claims and three secondary issues, all addressed in this pass:
+
+1. **`location-spoofed` renamed to `location-identity-inconsistency`** throughout `triage.py`, `weights_config.py`, `action_executor.py`, `scenario_player.py`, `device_continuity_risk.py`, every scenario JSON, the frontend (badges, map colors, status labels, scenario descriptions), `run_self_test.py`, and §14/§15/§8 above. Rationale: Location Verification proves a network-measured location mismatch against the device's own registered `expected_geofence` -- it does not, by itself, distinguish tampering/theft from legitimate asset movement, a stale registry entry, roaming/handover effects, or a benign SIM/device pairing change. `triage.derive_sub_reason()` is new: a heuristic, explicitly-labeled "possible explanation" (`possible_asset_movement` for mobile assets, `possible_tampering` when both signals are strong, `unexpected_location` otherwise) shown in the evidence panel alongside the raw scores, never in place of them.
+2. **`suspend_sim` now always requires human approval** (`action_executor.py`'s `execute_action`), for every asset tier, at any score or corroboration count -- removing the prior auto-suspend-on-corroboration-2 path for non-safety-critical assets entirely. The corroboration count is still computed, stored, and shown (it's useful operator context), it's just no longer a gate that can authorize the action on its own. See §15.1 (rewritten).
+3. **`device-fault` gained an explicit evidence floor**: `P >= 70 AND O <= 20` must each individually hold (`triage.DEVICE_FAULT_PING_FLOOR` / `DEVICE_FAULT_NO_OUTAGE_CEILING`), on top of the existing weighted score clearing 80 -- closing the gap where a failed SMS ping (which has several benign causes of its own: barring, roaming restriction, delayed delivery) could theoretically contribute to a qualifying score without the two most load-bearing facts (no outage, ping actually failed) both being true.
+4. **Corroboration language corrected**: `V` and `U` are described everywhere as "cross-domain corroborating evidence," not "independent sources" -- both ultimately observe behaviour tied to the same mobile service/network context, and a legitimate device swap or roaming event could move both signals at once. The count is evidence strength, not a statistical-independence guarantee.
+5. **Two-layer audit trail made explicit** (§15.6, new): a Continuum decision audit (evidence/scores/thresholds/weights snapshot/operator/approval, in `evidence_json` + `audit_log`) is now distinguished in the docs and in `approve_pending()`'s log entry from the separate CCC device audit (independent confirmation the SIM/device status change occurred) -- they're related but not the same claim.
+6. **Live-vs-simulated evidence made visible per API call**, not just described in prose: every adapter response now carries a `_source` tag (`live-sandbox` / `simulated` / `scenario-override` / `cisco-contract-simulation`), popped out of the traced `output` (so the UI never implies the real API returns a field it doesn't) into its own `source` key, rendered as a labeled chip on every evidence-panel API call in `IncidentCard.jsx`. This also surfaced and corrected an inaccurate docstring claim in `telstra_adapter.py` that a live call was "attempted for contract proof" on Location Retrieval/Verification/Loss-of-Connectivity -- it wasn't; those three are pure scenario-override functions with no live-call attempt at all, since a closed-beta endpoint that ignores its input would prove nothing by calling it.
+
+Not pursued in this pass (noted, not implemented): the review's recommendation to narrow the pitch to one primary scenario (refrigerated transport) rather than five asset types, and to add a visible "asset-policy registry" UI panel -- both are narrative/demo-content decisions, not correctness fixes, left for whoever builds the pitch deck.
+
+### 16.11 Backlog — TAC/handset device-estate data analysis (Copilot, "Join Handset Details by TAC.docx", 2026-11-20)
+
+A third external review analyzed Telstra's real Jasper/IoT device estate (13.9M device/IMEI records, 12,708 TACs, 13,309 distinct customer/use-case names) and proposed an "IoT Service Impact and Criticality Engine" -- fuse TAC/handset capability + Jasper/Cisco Control Center state + Telstra CAMARA network context + customer/industry profile + outage intersection + a criticality policy into a prioritized business-impact severity, instead of a bare connected/disconnected count. Reviewed against the current architecture (not implemented, held here as backlog):
+
+**Validates the existing design, doesn't redirect it:** the proposed signal fusion is architecturally the same shape as `triage.py` + the Device Registry (§7) already implement -- network state + device/customer context + criticality → classification + action. No pivot indicated.
+
+**Gaps identified, not yet addressed:**
+1. **TAC/handset capability as an enrichment signal.** `asset_type`/`mobility_type` are hand-set per demo device today; real deployments would derive these (module manufacturer, LTE/5G/2G-only, modem/wearable/M2M category) from a one-time TAC lookup at device-registration time -- same static-enrichment pattern the Device Registry already uses, not a new live API call.
+2. **A 3-tier criticality scheme**, not the current binary `standard`/`safety-critical` -- the review's data supports a middle "operationally critical" tier (fleet, mining equipment, payment terminals: faster response warranted, but not the full approval-only exception §15.3 reserves for safety-critical).
+3. **An explicit `industry`/use-case field** on Device, distinct from `asset_type`, so incident rollups can report "8,400 utility devices, 3,100 fleet, 75 wearables impacted" instead of a bare count -- the correlation/grouping logic (§14.4/FR-8) already produces this shape of rollup for outages, just not grouped by industry/customer yet.
+4. **A personal-safety-wearable demo archetype — currently entirely missing.** Every seeded device is a truck/sensor/pump/generator; the review flags a disconnected aged-care alarm or lone-worker wearable as the single most judge-legible severity-differentiation case, and Continuum has zero coverage of it.
+5. **Staleness and movement-relative-to-outage** as richer signals than the current scripted binary connectivity-loss trigger -- "how long has this been dark" and "is this mobile asset moving toward or away from the outage area."
+
+**Explicit caution carried over from the source review:** its own industry/criticality figures are inferred from customer names, not authoritative CRM data, and are heavily caveated (69.4% of names unclassifiable). Consistent with how Continuum already treats its own weak signals (`triage.derive_sub_reason` is a labeled heuristic, never proof) -- any future ingestion of this kind of data should land the same way: a hint that nudges severity, not a new ground-truth field.
+
+**Recommended next steps, if picked up:** add the personal-safety-wearable scenario first (reuses the existing engine untouched, closes the biggest narrative gap) and an `industry` field + dashboard rollup-by-industry second (cheap, directly answers "what kind of devices are actually affected"). The 3-tier criticality and TAC-capability enrichment are reasonable but lower-priority -- they extend the data model without changing the pitch. None of this is scheduled; captured here for whoever picks it up next.
+
+### 16.12 Physical/business-process telemetry + time-to-impact + resilience factor (Telstra IoT SharePoint analysis brief, 2026-11-20) — backlog, not started
+
+A fourth external review (a Telstra-internal IoT SharePoint/product-capability brief, not a code review) assessed Continuum against what Telstra's own platforms already do -- Jasper/Cisco Control Center, the 4 CAMARA network APIs, Connected Supply Chain fleet partners, Telstra Infrastructure Monitoring (T-IM) -- and concluded Continuum's actual differentiation is correlating evidence *across* those platforms into a business-impact decision, not reproducing any one of them (asset tracking, geofencing, SIM diagnostics, remote monitoring all already exist elsewhere in Telstra's portfolio).
+
+**Strong convergent validation, addressed immediately (2026-11-20), not a new gap:** nearly every "required change" this brief lists was already independently arrived at by the two Copilot reviews above (§16.9/§16.10) before this brief was read: not claiming GPS spoofing/theft (`location-identity-inconsistency`), not treating a failed SMS ping as fault proof (the `P`/`O` floor), SIM suspension being approval-based (§15.1), provenance labeling of live/sandbox/simulated evidence (the `_source` badges), and keeping the decision audit separate from Jasper's device-change audit (§15.6). The brief's own guardrail list reads almost like a checklist of fixes already in place. A lighter pitch-language pass was done the same day: `Demo_Script.md`'s opening hook now leads with "Continuum sits above both platforms and correlates them" rather than framing the network/SIM visibility gap itself as the novelty, and `Use_Case_Writeup.md`'s problem statement reframed "GPS spoofing / location fraud" to "a location/identity inconsistency" with the innocent explanations stated up front -- matching this brief's own §9 guardrail wording closely.
+
+**One genuine, unaddressed gap:** every signal Continuum scores today (§14.1) is network/SIM evidence only -- `O`, `V`, `U`, `P`, `S`. Nothing represents the physical/business-process condition of the asset itself (refrigeration state, temperature trend, door/pressure/battery state), and nothing calculates a **time-to-impact** against a business/shipment policy, or weighs a **resilience factor** (local buffering, backup connectivity, redundant coverage) the way the brief's `Priority = Consequence × Urgency × Evidence Confidence / Resilience` model does. This is not a signal tweak -- it needs a new evidence class (a simulated "customer IoT platform" adapter), new Device/asset-policy fields (`maximum_unobserved_minutes`, `permitted_temperature_range`, `local_data_buffering`, `backup_connectivity`, `manual_approval_required` list), and a new scoring dimension layered on top of (not replacing) the existing per-hypothesis engine.
+
+**Natural fit, not a parallel effort:** the Live Journey feature (§8-adjacent, `journey_engine.py`) is already a cold-chain truck on a Melbourne→Sydney run with its own `tolerance_minutes` concept (currently network-transit tolerance, not cargo-thermal tolerance, but structurally the same "ETA-vs-tolerance" shape §16.9's predictive legs already use). Adding a simulated refrigeration/temperature signal and an intervention-deadline calculation to that same journey -- rather than building a third demo from scratch -- is the recommended way to pick this up, matching the brief's own primary recommended scenario (§7 of the source brief: cold-chain recovery, "Continuum distinguished a business-critical combined visibility and refrigeration-risk event," not "Continuum detected a faulty IoT device").
+
+**Explicitly not pursued in this pass, by the user's own call (2026-11-20):** this is deliberately deferred as a backlog item, not implemented now -- comparable in size to the Live Journey feature itself, not a quick add-on.
 
 ## 17. Diagram & Slide Generation Brief
 
@@ -451,8 +512,8 @@ Suggested slide order, each mapped to the section carrying its real content (don
 3. Hackathon theme alignment (§3) — note it spans 4 of 5 themes genuinely, not by checklist-padding
 4. Solution overview (§2) + the architecture diagram (17.1 #1)
 5. Decision rubric & transparency (§14.2, §14.5) — lead with "editable from the UI, not a black box" (FR-14) since that pre-empts the "is this safe/defensible" question
-6. Action-safety policy (§15) + diagram (17.1 #4) — this is the slide that answers "isn't auto-suspending a SIM risky"
-7. Demo scenarios (§8 table, all 5 including the engineered conflict) — one slide, table format, color-coded by classification to match the dashboard badge colors (`frontend/src/styles.css`: grey=outage-caused, amber=device-fault/anomalous-usage, red=location-spoofed)
+6. Action-safety policy (§15) + diagram (17.1 #4) — this is the slide that answers "isn't auto-suspending a SIM risky" (answer: it doesn't, it's always approval-gated — §15.1)
+7. Demo scenarios (§8 table, all 5 including the engineered conflict) — one slide, table format, color-coded by classification to match the dashboard badge colors (`frontend/src/styles.css`: grey=outage-caused, amber=device-fault/anomalous-usage, red=location-identity-inconsistency)
 8. Live screenshots: Dashboard, an incident's evidence panel with the collapsible weights-used/API-call trace expanded (FR-14/FR-15), Configuration page — **use real screenshots from the running app** (`docker compose up --build`, see README), not mockups; the app exists and running screenshots are strictly more credible than illustrations
 9. Commercial framing & pricing (§11)
 10. Production deployment model + diagram (17.1 #5)

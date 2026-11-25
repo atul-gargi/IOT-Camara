@@ -1,0 +1,844 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "IoT Network Availability API",
+    "version": "1.1.0",
+    "description": "# IoT Network Availability API\n\nRetrieve Telstra network outage events for a suburb, state and postcode using\n`GET /network-availability/v1/status`.\n\nThe production gateway base URL is\n`https://prod.okapi.ogw.evolve.okapi.telstra.com/mobility/products-api`.\nObtain a client-credentials access token from the separately hosted OAuth2\nendpoint documented under `/token`. The GET operation requires\n`iot-naap-network-availability:read`; write scope alone is insufficient.\n\nSupply `Authorization: Bearer <access-token>`, `Accept: application/json`,\n`Accept-Charset: utf-8`, `Content-Type: application/json`,\n`Content-Language: en-au`, and a UUID v4 `Correlation-Id`.\nAll three query parameters (`suburb`, `state`, `postcode`) are required.\nPostcode must contain four digits. Supported state codes are QLD, NSW, ACT,\nVIC, TAS, SA, WA, NT, NAT, INT and OT (case-insensitive).\n\nSuccess responses contain `correlation-id`, `status`, `timeStamp` (Unix\nmilliseconds), and the `past`, `current`, `near_future`, `far_future` arrays.\nEvents can include `affected_area` as WKT MULTIPOLYGON.\n\nErrors use the SDK 2.0.0 `errors` array. Each item requires `code`, `issue`\nand `suggested_action`. The optional `field` replaces `fieldName` with no\nalias or dual property. Empty strings are retained; undefined properties are\nomitted. Offending `value` data retains its original JSON type (including null).\nService errors retain the SDK location `service`; the application no longer\nfills missing properties or remaps SDK error responses.\n`Content-Language: en-au` is returned on application successes and errors.\n\n## Compatibility with the earlier Outage publication\n\nThe product name and public path are now network-availability, not\n`/outage/v0/status`. OAuth scope names have also changed. Existing deployments\nmust update any `AUTH_REQUIRED_READ_SCOPES` override and provision the new\nscopes in the identity provider and gateway before rollout.\n\nSuccess envelopes retain the MPEX common `timeStamp` field in Unix milliseconds,\nas confirmed against the Telstra API guidelines with the tech lead. There is no\n`timestamp` alias or application timestamp mapper. Raw content responses are unchanged.\nThe NAT state code, optional `affected_area`, and SDK machine-readable\nerror codes are retained. INT/OT input support has\nbeen added explicitly to match the former annotations. Error examples illustrate\nindividual failures, not an exhaustive list of codes. The earlier publication's\nunrelated error examples are not copied. Unenforced\nstring-length and array-size caps are not advertised as guarantees.\n\nToken issuance, rate limiting, and the published 404/405 responses belong to\nthe gateway contract. They require gateway integration checks; the standalone\nservice's shared router returns its own 404 envelope for unmatched URLs or\nmethods. The internal health-check endpoint is not part of the public product.\n\nFor support, contact telstradev@team.telstra.com.\n"
+  },
+  "servers": [
+    {
+      "url": "https://prod.okapi.ogw.evolve.okapi.telstra.com/mobility/products-api",
+      "description": "Production gateway"
+    }
+  ],
+  "tags": [
+    {
+      "name": "OIDC Access Token Request",
+      "description": "Gateway OAuth2 token service."
+    },
+    {
+      "name": "Network Availability Service",
+      "description": "Network outage status by location."
+    }
+  ],
+  "paths": {
+    "/token": {
+      "post": {
+        "tags": [
+          "OIDC Access Token Request"
+        ],
+        "summary": "Request an OAuth2 access token",
+        "operationId": "authToken",
+        "description": "Gateway-owned endpoint. Use credentials issued by the Telstra Developer portal.",
+        "servers": [
+          {
+            "url": "https://prod.okapi.ogw.evolve.okapi.telstra.com/og-network-auth-prod/api/realms/network-auth/protocol/openid-connect",
+            "description": "OAuth2 server"
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "client_id",
+                  "client_secret",
+                  "grant_type",
+                  "scope"
+                ],
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "description": "Your client ID."
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "description": "Your client secret."
+                  },
+                  "grant_type": {
+                    "type": "string",
+                    "enum": [
+                      "client_credentials"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string",
+                    "example": "iot-naap-network-availability:read iot-naap-network-availability:write"
+                  }
+                }
+              },
+              "example": {
+                "client_id": "your-client-id",
+                "client_secret": "your-client-secret",
+                "grant_type": "client_credentials",
+                "scope": "iot-naap-network-availability:read iot-naap-network-availability:write"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Access token issued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "token_type": {
+                      "type": "string",
+                      "example": "Bearer"
+                    },
+                    "expires_in": {
+                      "type": "integer",
+                      "description": "Lifetime in seconds."
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid client-credentials request."
+          },
+          "401": {
+            "description": "Invalid client ID or client secret."
+          },
+          "404": {
+            "description": "Token endpoint not found."
+          },
+          "503": {
+            "description": "Token service unavailable."
+          },
+          "default": {
+            "description": "Token service error."
+          }
+        }
+      }
+    },
+    "/network-availability/v1/status": {
+      "get": {
+        "tags": [
+          "Network Availability Service"
+        ],
+        "operationId": "getNetworkAvailabilityStatus",
+        "summary": "Get network availability by suburb, state and postcode",
+        "description": "Retrieve outage events for a location. National-level outages may also be included.",
+        "security": [
+          {
+            "OAuth2": [
+              "iot-naap-network-availability:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Accept-Charset",
+            "description": "Acceptable character set for the response",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "utf-8"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept",
+            "description": "Acceptable media type for the response",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "application/json"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Correlation-Id",
+            "required": true,
+            "description": "Unique Correlation Id for each transaction to be used by all consumers",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+              "example": "f7c94213-36df-44cc-935f-025bb52cad42"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Content-Language",
+            "required": true,
+            "description": "The language of the content",
+            "schema": {
+              "type": "string",
+              "example": "en-au"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Content-Type",
+            "required": true,
+            "description": "Content Type",
+            "schema": {
+              "type": "string",
+              "example": "application/json"
+            }
+          },
+          {
+            "in": "query",
+            "name": "suburb",
+            "schema": {
+              "$ref": "#/components/schemas/OutageStatusRequest/properties/suburb"
+            },
+            "required": true,
+            "description": "The suburb or town"
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "$ref": "#/components/schemas/OutageStatusRequest/properties/state"
+            },
+            "required": true,
+            "description": "The state abbreviation of the location"
+          },
+          {
+            "in": "query",
+            "name": "postcode",
+            "schema": {
+              "$ref": "#/components/schemas/OutageStatusRequest/properties/postcode"
+            },
+            "required": true,
+            "description": "The four-digit postcode of the location"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Outage status retrieved successfully",
+            "headers": {
+              "Content-Language": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "en-au"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundErrorResponse"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowedErrorResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableErrorResponse"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "OAuth2": {
+        "type": "oauth2",
+        "description": "OAuth2 client-credentials grant.",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "https://prod.okapi.ogw.evolve.okapi.telstra.com/og-network-auth-prod/api/realms/network-auth/protocol/openid-connect/token",
+            "scopes": {
+              "iot-naap-network-availability:read": "Read network availability.",
+              "iot-naap-network-availability:write": "Write network availability."
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "code",
+          "issue",
+          "suggested_action"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable error code.",
+            "example": "FIELD_MISSING"
+          },
+          "issue": {
+            "type": "string",
+            "description": "Explanation of the error.",
+            "example": "suburb"
+          },
+          "suggested_action": {
+            "type": "string",
+            "description": "Recommended corrective action.",
+            "example": "Please provide the suburb."
+          },
+          "field": {
+            "type": "string",
+            "description": "Affected field when supplied. Empty strings are preserved; undefined fields are omitted."
+          },
+          "value": {
+            "nullable": true,
+            "description": "Original offending value when supplied, without conversion; undefined values are omitted."
+          },
+          "location": {
+            "type": "string",
+            "enum": [
+              "query",
+              "header",
+              "path",
+              "body",
+              "method",
+              "server",
+              "service",
+              "decision"
+            ],
+            "description": "Where the error occurred."
+          },
+          "link": {
+            "type": "string",
+            "description": "Reference URL when supplied."
+          }
+        }
+      },
+      "Errors": {
+        "type": "object",
+        "required": [
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "OutageStatusRequest": {
+        "type": "object",
+        "required": [
+          "suburb",
+          "state",
+          "postcode"
+        ],
+        "properties": {
+          "suburb": {
+            "type": "string",
+            "description": "The suburb or town of the location",
+            "example": "Melbourne"
+          },
+          "state": {
+            "type": "string",
+            "description": "The state abbreviation of the location",
+            "enum": [
+              "QLD",
+              "NSW",
+              "ACT",
+              "VIC",
+              "TAS",
+              "SA",
+              "WA",
+              "NAT",
+              "NT",
+              "INT",
+              "OT"
+            ],
+            "example": "VIC"
+          },
+          "postcode": {
+            "type": "string",
+            "description": "The four-digit postcode of the location",
+            "example": "3000"
+          }
+        }
+      },
+      "OutageStatusResponse": {
+        "type": "object",
+        "required": [
+          "correlation-id",
+          "status",
+          "timeStamp",
+          "past",
+          "current",
+          "near_future",
+          "far_future"
+        ],
+        "properties": {
+          "correlation-id": {
+            "type": "string",
+            "description": "Unique correlation ID for the request",
+            "example": "f7c94213-36df-44cc-935f-025bb52cad42"
+          },
+          "status": {
+            "type": "integer",
+            "example": 200,
+            "description": "HTTP response status"
+          },
+          "timeStamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Response time in Unix milliseconds"
+          },
+          "past": {
+            "type": "array",
+            "description": "Past outages for the suburb",
+            "items": {
+              "$ref": "#/components/schemas/OutageStatusItem"
+            }
+          },
+          "near_future": {
+            "type": "array",
+            "description": "Upcoming outages for the suburb in the next 24 hours",
+            "items": {
+              "$ref": "#/components/schemas/OutageStatusItem"
+            }
+          },
+          "far_future": {
+            "type": "array",
+            "description": "Scheduled outages far in the future",
+            "items": {
+              "$ref": "#/components/schemas/OutageStatusItem"
+            }
+          },
+          "current": {
+            "type": "array",
+            "description": "Current outages for the suburb",
+            "items": {
+              "$ref": "#/components/schemas/OutageStatusItem"
+            }
+          }
+        },
+        "example": {
+          "correlation-id": "f7c94213-36df-44cc-935f-025bb52cad42",
+          "status": 200,
+          "timeStamp": 1778644931047,
+          "past": [
+            {
+              "state": "VIC",
+              "suburb": "MELBOURNE",
+              "postcode": "3000",
+              "start_timestamp": "2025-09-29 21:43:00 Australia/Melbourne",
+              "end_timestamp": "2025-09-29 21:44:00 Australia/Melbourne",
+              "root_cause": "Telstra Network (Hardware/Software/Config)",
+              "duration": 60,
+              "description": "Mobile services are now available.",
+              "is_planned": false,
+              "technology": "4G",
+              "affected_area": "MULTIPOLYGON(((144.96 -37.82,144.97 -37.82,144.97 -37.81,144.96 -37.81,144.96 -37.82)))"
+            }
+          ],
+          "near_future": [
+            {
+              "state": "VIC",
+              "suburb": "MELBOURNE",
+              "postcode": "3000",
+              "start_timestamp": "2025-10-01 08:00:00 Australia/Melbourne",
+              "end_timestamp": "2025-10-02 20:00:00 Australia/Melbourne",
+              "root_cause": "Planned Maintenance",
+              "duration": 14400,
+              "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+              "is_planned": true,
+              "technology": "4G"
+            }
+          ],
+          "far_future": [
+            {
+              "state": "VIC",
+              "suburb": "MELBOURNE",
+              "postcode": "3000",
+              "start_timestamp": "2025-10-07 06:30:00 Australia/Melbourne",
+              "end_timestamp": "2025-10-13 06:30:00 Australia/Melbourne",
+              "root_cause": "Planned Maintenance",
+              "duration": 604800,
+              "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+              "is_planned": true,
+              "technology": "5G"
+            }
+          ],
+          "current": [
+            {
+              "state": "VIC",
+              "suburb": "MELBOURNE",
+              "postcode": "3000",
+              "start_timestamp": "2025-10-07 06:30:00 Australia/Melbourne",
+              "end_timestamp": null,
+              "root_cause": "Planned Maintenance",
+              "duration": 604800,
+              "description": "Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+              "is_planned": true,
+              "technology": "5G"
+            }
+          ]
+        }
+      },
+      "OutageStatusItem": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "The state abbreviation of the location",
+            "example": "VIC"
+          },
+          "suburb": {
+            "type": "string",
+            "description": "The suburb or town of the location",
+            "example": "MELBOURNE"
+          },
+          "postcode": {
+            "type": "string",
+            "description": "The postcode of the location",
+            "example": "3000"
+          },
+          "start_timestamp": {
+            "type": "string",
+            "description": "Start time of the outage (with timezone)",
+            "example": "2025-09-29 21:43:00 Australia/Melbourne"
+          },
+          "end_timestamp": {
+            "type": "string",
+            "nullable": true,
+            "description": "End time of the outage (with timezone), or null if ongoing",
+            "example": "2025-09-29 21:44:00 Australia/Melbourne"
+          },
+          "root_cause": {
+            "type": "string",
+            "description": "Root cause of the outage",
+            "example": "Telstra Network (Hardware/Software/Config)"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Duration of the outage in seconds",
+            "example": 60
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the outage",
+            "example": "Mobile services are now available."
+          },
+          "is_planned": {
+            "type": "boolean",
+            "description": "Indicates if the outage is planned",
+            "example": false
+          },
+          "technology": {
+            "type": "string",
+            "description": "Technology affected by the outage",
+            "example": "4G"
+          },
+          "affected_area": {
+            "type": "string",
+            "description": "Geographic footprint of the outage represented as WKT MULTIPOLYGON, derived from Hangar area/degraded_area when available",
+            "example": "MULTIPOLYGON(((144.96 -37.82,144.97 -37.82,144.97 -37.81,144.96 -37.81,144.96 -37.82)))"
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequestErrorResponse": {
+        "description": "Invalid request or location.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "FIELD_MISSING",
+                  "issue": "suburb",
+                  "suggested_action": "Please provide the suburb.",
+                  "field": "suburb",
+                  "location": "query"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "UnauthorizedErrorResponse": {
+        "description": "Missing or invalid authentication token.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "TOKEN_MISSING",
+                  "issue": "Authorization token is missing.",
+                  "suggested_action": "Provide a valid bearer token.",
+                  "field": "authorization",
+                  "location": "header"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ForbiddenErrorResponse": {
+        "description": "Insufficient permissions or no active product subscription.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "FORBIDDEN",
+                  "issue": "Insufficient scopes.",
+                  "suggested_action": "Request the network-availability read scope.",
+                  "location": "header"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "NotFoundErrorResponse": {
+        "description": "Gateway-owned response: resource not found.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "NOT_FOUND",
+                  "issue": "Resource not found.",
+                  "suggested_action": "Verify the request URL.",
+                  "location": "path"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "MethodNotAllowedErrorResponse": {
+        "description": "Gateway-owned response: method not allowed.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "METHOD_NOT_ALLOWED",
+                  "issue": "Method not allowed.",
+                  "suggested_action": "Use GET for this resource.",
+                  "location": "method"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "TooManyRequestsErrorResponse": {
+        "description": "Gateway-owned response: rate limit exceeded.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          },
+          "Retry-After": {
+            "description": "Seconds to wait before retrying, when supplied by the gateway.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "TOO_MANY_REQUESTS",
+                  "issue": "Rate limit exceeded.",
+                  "suggested_action": "Retry after the Retry-After duration.",
+                  "field": "Retry-After",
+                  "location": "header"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "InternalServerErrorResponse": {
+        "description": "An unexpected internal error or downstream timeout occurred.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "INTERNAL_SERVER_ERROR",
+                  "issue": "The request took too long to process.",
+                  "suggested_action": "Please try again later.",
+                  "location": "service"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ServiceUnavailableErrorResponse": {
+        "description": "A downstream dependency is unavailable.",
+        "headers": {
+          "Content-Language": {
+            "description": "The language of the response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en-au"
+              ]
+            }
+          },
+          "Retry-After": {
+            "description": "Seconds to wait before retrying, when supplied by the gateway.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Errors"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "SERVICE_UNAVAILABLE",
+                  "issue": "The server is temporarily unable to handle the request.",
+                  "suggested_action": "Please try again later.",
+                  "location": "service"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

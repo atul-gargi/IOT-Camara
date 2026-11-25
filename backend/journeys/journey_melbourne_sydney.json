@@ -1,0 +1,78 @@
+{
+  "name": "journey_melbourne_sydney",
+  "description": "Cold-chain truck, Melbourne to Sydney via the Hume Highway corridor. Route waypoints and leg km-markers are hand-authored for this demo (same 'scenario-override' convention every other scenario JSON already uses, see §6) -- not a real routing-engine polyline or true polyline/outage-polygon intersection math. Speed is held constant for simplicity; 'km' on each route point is the demo's own pacing reference, not a surveyed distance.",
+  "device_iccid": "ICCID-MELSYD-0011",
+  "speed_kmh": 90,
+  "tolerance_minutes": 15,
+  "route": [
+    { "lat": -37.8136, "lon": 144.9631, "km": 0, "label": "Melbourne CBD (depot, origin)" },
+    { "lat": -37.0167, "lon": 145.1333, "km": 100, "label": "Seymour" },
+    { "lat": -36.5500, "lon": 145.9833, "km": 190, "label": "Benalla" },
+    { "lat": -36.3581, "lon": 146.3297, "km": 235, "label": "Wangaratta" },
+    { "lat": -36.0737, "lon": 146.9135, "km": 300, "label": "Albury-Wodonga (unplanned outage begins)" },
+    { "lat": -35.9000, "lon": 147.3000, "km": 330, "label": "North of Albury (outage clears)" },
+    { "lat": -35.0699, "lon": 148.0987, "km": 460, "label": "Gundagai" },
+    { "lat": -34.8441, "lon": 148.9103, "km": 540, "label": "Yass (planned outage ahead)" },
+    { "lat": -34.7544, "lon": 149.7166, "km": 600, "label": "Goulburn (planned outage clears)" },
+    { "lat": -34.4504, "lon": 150.4477, "km": 670, "label": "Mittagong (connectivity loss, no outage)" },
+    { "lat": -34.0650, "lon": 150.8142, "km": 730, "label": "Campbelltown (route deviation detected)" },
+    { "lat": -33.8688, "lon": 151.2093, "km": 770, "label": "Sydney CBD (destination)" }
+  ],
+  "detour_route": [
+    { "lat": -34.8441, "lon": 148.9103, "km": 540, "label": "Yass (reroute begins)" },
+    { "lat": -34.3500, "lon": 149.0500, "km": 562, "label": "Detour via Boorowa Road (clear of the outage zone)" },
+    { "lat": -34.3500, "lon": 149.6000, "km": 588, "label": "Detour rejoining north of the outage zone" },
+    { "lat": -34.7544, "lon": 149.7166, "km": 600, "label": "Goulburn (rejoins planned route)" }
+  ],
+  "legs": [
+    {
+      "type": "unplanned_outage_transit",
+      "label": "Unplanned outage near Albury-Wodonga",
+      "enter_km": 300,
+      "exit_km": 330,
+      "outage_area": { "lat": -36.0737, "lon": 146.9135, "radius_m": 25000 },
+      "network_availability": {
+        "suburb": "Albury", "state": "NSW", "postcode": "2640",
+        "planned": false, "current": true,
+        "duration_minutes": 10
+      }
+    },
+    {
+      "type": "planned_outage_ahead",
+      "label": "Planned maintenance outage, Yass to Goulburn",
+      "enter_km": 540,
+      "exit_km": 600,
+      "outage_area": { "lat": -34.8000, "lon": 149.3000, "radius_m": 40000 },
+      "network_availability": {
+        "suburb": "Yass", "state": "NSW", "postcode": "2582",
+        "planned": true, "current": true
+      }
+    },
+    {
+      "type": "connectivity_loss_no_outage",
+      "label": "Unexplained connectivity loss near Mittagong",
+      "at_km": 670,
+      "network_availability": {
+        "suburb": "Mittagong", "state": "NSW", "postcode": "2575",
+        "planned": false, "current": false, "suburb_match": false
+      },
+      "connectivity_loss": true,
+      "sms_ping": { "attempted": true, "will_succeed": false },
+      "usage": { "usage_mb": 42, "baseline_mb": 50, "zero_usage": false, "roaming_change": false },
+      "session": { "ip": "10.20.1.1" }
+    },
+    {
+      "type": "route_deviation",
+      "label": "Unexpected route deviation approaching Sydney",
+      "at_km": 730,
+      "network_availability": {
+        "suburb": "Campbelltown", "state": "NSW", "postcode": "2560",
+        "planned": false, "current": false, "suburb_match": false
+      },
+      "connectivity_loss": false,
+      "location_verification": { "result": "FALSE", "match_rate": null },
+      "usage": { "usage_mb": 520, "baseline_mb": 60, "zero_usage": false, "roaming_change": true },
+      "session": { "ip": "10.20.1.2" }
+    }
+  ]
+}

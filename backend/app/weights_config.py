@@ -13,75 +13,82 @@ from app.db import WeightConfig
 
 DEFAULT_WEIGHTS = {
     "outage-caused": {"O": 0.60, "TimeMatch": 0.25, "U_inv": 0.15},
-    "location-spoofed": {"V": 0.50, "D": 0.30, "U": 0.20},
+    # V/U keep their original 0.75:0.25 ratio; G's 0.25 share only applies when a
+    # device-self-reported GPS reading is actually available for a given incident
+    # (2026-11-24: "use any or all three inputs if available") -- see
+    # triage.score_identity_inconsistency for how that's kept mathematically exact
+    # when G is missing, so adding it changes nothing for incidents that never had it.
+    "location-identity-inconsistency": {"V": 0.5625, "U": 0.1875, "G": 0.25},
     "device-fault": {"P": 0.40, "O_inv": 0.30, "S": 0.30},
-    "anomalous-usage": {"U": 0.70, "D_inv": 0.30},
+    "anomalous-usage": {"U": 0.70, "V_inv": 0.30},
     "thresholds": {
         "outage-caused": 85.0,
-        "location-spoofed": 90.0,
+        "location-identity-inconsistency": 90.0,
         "device-fault": 80.0,
         "anomalous-usage": 75.0,
     },
-    "corroboration_thresholds": {"V": 70.0, "U": 60.0, "D": 60.0},
+    "corroboration_thresholds": {"V": 70.0, "U": 60.0, "G": 60.0},
 }
 
-# Static metadata for the Configuration page -- signal meanings, formula
-# strings, and weight descriptions. Not user-editable; the numbers above are.
+# Static metadata for the Configuration page -- kept short and outcome-focused
+# (2026-11-24 feature request: this is for the end user deciding whether to trust/adjust
+# a weight, not a development log) -- not user-editable; the numbers above are.
 METADATA = {
     "signals": {
-        "O": "Outage overlap % -- device's expected geofence inside the outage polygon (Network Availability). 0-100.",
-        "TimeMatch": "100 if the connectivity-loss timestamp falls inside the outage window, else 0.",
-        "V": "Location verification mismatch -- TRUE->0, FALSE->100, PARTIAL->100-matchRate (Telstra Location Verification).",
-        "D": "3-way location disagreement -- Telstra network location vs. Cisco session location vs. device-reported GPS. 0=agree, 100=diverge (>=5km).",
-        "U": "Usage anomaly severity -- zero-usage->100; data-spike scaled vs. baseline; roaming-change adds a bonus (Cisco Get Device Usage).",
-        "P": "SMS diagnostic ping result -- 0=delivered, 100=failed, null=not attempted (Cisco Send SMS).",
-        "S": "Location stationarity -- 100 if last-known location hasn't moved across lookups (Telstra Location Retrieval).",
+        "O": "Outage overlap % -- how much of the device's expected area sits inside a known network outage. 0-100.",
+        "TimeMatch": "100 if the connectivity-loss moment falls inside the outage window, else 0.",
+        "V": "Telstra network location check -- does the device's real network position match where it's expected to be? 0 = matches, 100 = doesn't.",
+        "U": "Cisco usage anomaly -- unusual data use, zero usage, or a roaming change on this SIM. 0-100.",
+        "P": "Diagnostic SMS ping result -- 0 = delivered, 100 = failed, blank = not attempted.",
+        "S": "Location stationarity -- 100 if the last-known location hasn't moved between checks (fixed assets only).",
+        "G": "Device's own self-reported GPS vs. Telstra's network-measured location. 0 = they agree, 100 = they disagree. Only used when a GPS reading is available.",
     },
     "formulas": {
         "outage-caused": {
             "formula": "O*O_w + TimeMatch*TimeMatch_w + (100-U)*U_inv_w",
-            "rationale": "O dominates because outage-overlap is the hypothesis's whole premise. TimeMatch confirms the timing lines up. (100-U) is a mild penalty if a usage anomaly is present (less consistent with a pure outage).",
+            "rationale": "Outage overlap is the main driver; timing confirms it lines up; a usage anomaly present at the same time counts slightly against a pure-outage explanation.",
         },
-        "location-spoofed": {
-            "formula": "V*V_w + D*D_w + U*U_w",
-            "rationale": "V leads -- it's Telstra's own direct network-vs-claimed-location check, the most authoritative single signal. D corroborates from an independent data path (Cisco session vs. device GPS). U is weighted lowest -- a usage anomaly alone has too many innocent explanations to weight heavily, but it should nudge the score when it agrees with V and D.",
+        "location-identity-inconsistency": {
+            "formula": "V*V_w + U*U_w + G*G_w (G only when available)",
+            "rationale": "Telstra's network check leads, since it's measured independently of anything on the device. Cisco's usage signal corroborates from a separate vendor. When the device's own GPS is available too, a GPS reading that disagrees with Telstra's network measurement adds further weight. This never proves theft or tampering on its own -- a genuine route change or a stale location record can look the same -- so this classification never auto-suspends a SIM; a human always decides.",
         },
         "device-fault": {
             "formula": "P*P_w + (100-O)*O_inv_w + S*S_w",
-            "rationale": "P (failed ping) is the most direct reachability test, so it leads. (100-O) rules out a competing outage explanation; S (stationary location) corroborates 'sitting dead' rather than 'moving while reporting'. Both supporting signals weighted equally.",
+            "rationale": "A failed diagnostic ping is the most direct signal, so it leads. Ruling out a competing outage and a changed location both corroborate 'genuinely unreachable' over other explanations.",
         },
         "anomalous-usage": {
-            "formula": "U*U_w + (100-D)*D_inv_w",
-            "rationale": "U leads because usage anomaly IS the hypothesis. (100-D) requires location sources to roughly agree -- if they don't, location-spoofed is the better explanation (see precedence rule, spec §14.3), not anomalous-usage.",
+            "formula": "U*U_w + (100-V)*V_inv_w",
+            "rationale": "Usage anomaly is the hypothesis itself; it only applies when the network location check agrees (otherwise location-identity-inconsistency is the better explanation).",
         },
     },
-    "thresholds_note": "A hypothesis only 'wins' if its score clears its own threshold AND it is the highest-precedence qualifying hypothesis (location-spoofed > device-fault > anomalous-usage > outage-caused). Raw score does not decide ties -- see Scenario 5.",
-    "corroboration_note": "Independent evidence-source count (spec §15.1) required before suspend_sim can auto-execute: needs >=2 of {V>=threshold (Telstra verification), U>=threshold (Cisco usage), Dc>=threshold (Cisco session location vs. device GPS, NOT the same 3-way D used in the score formula above)}, regardless of the combined score.",
+    "thresholds_note": "A hypothesis only 'wins' if its score clears its own threshold AND it's the highest-priority one that qualifies (location-identity-inconsistency > device-fault > anomalous-usage > outage-caused).",
+    "corroboration_note": "How many independent signals agree, shown for transparency: V, U, and G (when available) each count once they individually clear their own threshold. More agreement is stronger evidence, not proof -- SIM suspension always requires a human's explicit approval regardless of this count.",
     "validation_status": (
-        "These weights and thresholds are a hand-tuned, transparent heuristic rubric, not an industry "
-        "standard. The only standards-derived piece is the matchRate overlap formula (R∩N)/N*100, taken "
-        "directly from the CAMARA Location Verification spec. Weights were set by domain reasoning (which "
-        "signal is most diagnostic per hypothesis) and calibrated until all 5 demo scenarios reproduced "
-        "their intended classification -- not fitted against real historical incident data, which does not "
-        "exist for a hackathon POC. No sensitivity analysis or false-positive/negative rate has been "
-        "measured. Treat this as a transparent, inspectable starting point for a production calibration "
-        "pass, not a validated model."
+        "These weights and thresholds are a hand-tuned, transparent starting point, not an industry "
+        "standard or a model fitted to real incident history. They're editable here so the reasoning stays "
+        "inspectable rather than hidden in code."
     ),
 }
 
 
-def get_weights(session) -> dict:
-    row = session.get(WeightConfig, 1)
+def get_weights(session, owner: str | None = None) -> dict:
+    """`owner=None` is the one shared rubric every Admin/NationalFreight login (and the
+    self-test suite) reads -- unchanged behavior. A self-serve dNNN login's own `owner`
+    value gets its OWN row, seeded from the same defaults the first time it's read, so
+    editing the rubric under one login never affects another's classifications
+    (2026-11-25 feature request: "configuration settings ... should be independent of
+    other users")."""
+    row = session.query(WeightConfig).filter_by(owner=owner).first()
     if row is None:
         return json.loads(json.dumps(DEFAULT_WEIGHTS))  # deep copy
     return json.loads(row.config_json)
 
 
-def save_weights(session, new_weights: dict) -> dict:
+def save_weights(session, new_weights: dict, owner: str | None = None) -> dict:
     _validate(new_weights)
-    row = session.get(WeightConfig, 1)
+    row = session.query(WeightConfig).filter_by(owner=owner).first()
     if row is None:
-        row = WeightConfig(id=1, config_json=json.dumps(new_weights))
+        row = WeightConfig(owner=owner, config_json=json.dumps(new_weights))
         session.add(row)
     else:
         row.config_json = json.dumps(new_weights)
@@ -91,12 +98,12 @@ def save_weights(session, new_weights: dict) -> dict:
 
 _REQUIRED_KEYS = {
     "outage-caused": {"O", "TimeMatch", "U_inv"},
-    "location-spoofed": {"V", "D", "U"},
+    "location-identity-inconsistency": {"V", "U", "G"},
     "device-fault": {"P", "O_inv", "S"},
-    "anomalous-usage": {"U", "D_inv"},
+    "anomalous-usage": {"U", "V_inv"},
 }
-_THRESHOLD_KEYS = {"outage-caused", "location-spoofed", "device-fault", "anomalous-usage"}
-_CORROBORATION_KEYS = {"V", "U", "D"}
+_THRESHOLD_KEYS = {"outage-caused", "location-identity-inconsistency", "device-fault", "anomalous-usage"}
+_CORROBORATION_KEYS = {"V", "U", "G"}
 
 
 def _validate(weights: dict):
@@ -105,7 +112,7 @@ def _validate(weights: dict):
     [0,2] -- it accepted missing/extra weight keys (-> KeyError 500s at
     classification time), missing threshold keys (-> KeyError 500s), string
     thresholds, and weight sums wildly outside [0,1] (e.g. a payload with
-    every threshold set to 0 would classify any incident as location-spoofed
+    every threshold set to 0 would classify any incident as location-identity-inconsistency
     with confidence 0 and still pass the §15 gate, since the gate only
     compares against these same attacker-controlled thresholds). This is a
     hackathon POC with no auth and wildcard CORS (see README/§16.4) -- this

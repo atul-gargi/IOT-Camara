@@ -1,6 +1,6 @@
 {
   "name": "scenario_6_anomalous_usage",
-  "description": "Engineered edge case (spec FR-7/§16.7 M12): a SIM shows a severe usage anomaly (zero-usage + roaming change) with NO location mismatch and no matching outage or device-fault signal. Closes the gap where `anomalous-usage` -- named in FR-7 -- was never produced by any of the first 5 scenarios. Location sources agree (device genuinely where it claims), so this is NOT spoofing; it's a usage-pattern anomaly that should be held for human review, not auto-acted on.",
+  "description": "Engineered edge case (spec FR-7/§16.7 M12): a SIM shows a severe usage anomaly (zero-usage + roaming change) with Location Verification still agreeing (TRUE) and no matching outage or device-fault signal. Closes the gap where `anomalous-usage` -- named in FR-7 -- was never produced by any of the first 5 scenarios. Location Verification agrees (device genuinely where it's expected), so this is NOT a location/identity mismatch; it's a usage-pattern anomaly that should be held for human review, not auto-acted on.",
   "events": [
     {
       "device_iccid": "ICCID-MEL-0001",
@@ -11,9 +11,9 @@
         "affected_area_wkt": null,
         "suburb_match": false
       },
+      "location_verification": { "result": "TRUE", "match_rate": null },
       "location_retrieval": { "lat": -37.8136, "lon": 144.9631, "radius_m": 150 },
-      "session": { "ip": "10.10.1.1", "lat": -37.8137, "lon": 144.9632 },
-      "device_reported_gps": { "lat": -37.8136, "lon": 144.9631 },
+      "session": { "ip": "10.10.1.1" },
       "usage": { "usage_mb": 0, "baseline_mb": 50, "zero_usage": true, "roaming_change": true }
     }
   ]

@@ -8,8 +8,8 @@ export const SCENARIO_META = {
   },
   scenario_2_port_botany_spoofing: {
     number: 2,
-    name: "Port Botany — GPS spoofing / cargo theft",
-    description: "A truck's app claims it's inside the depot, but network verification says otherwise, usage spikes, and session location disagrees. Expected: location-spoofed, SIM auto-suspended.",
+    name: "Port Botany — possible cargo theft / SIM-asset separation",
+    description: "A truck's app claims it's inside the depot, but Telstra's network-measured location says otherwise, and Cisco usage spikes with a roaming change. Expected: location-identity-inconsistency (not a proven spoofing verdict — see evidence panel), SIM suspension recommended, held for human approval.",
   },
   scenario_3_fremantle_hardware_fault: {
     number: 3,
@@ -24,12 +24,12 @@ export const SCENARIO_META = {
   scenario_5_conflicting_signals: {
     number: 5,
     name: "Conflicting signals — precedence vs. raw score",
-    description: "Outage-overlap AND spoofing signals fire together, with the outage score numerically higher. Expected: location-spoofed still wins (precedence beats raw score); same evidence auto-suspends a standard asset but is held for approval on a safety-critical one.",
+    description: "Outage-overlap AND location/identity-mismatch signals fire together, with the outage score numerically higher. Expected: location-identity-inconsistency still wins (precedence beats raw score); same evidence is held for human approval on both a standard and a safety-critical asset — suspend_sim never auto-executes either way.",
   },
   scenario_6_anomalous_usage: {
     number: 6,
     name: "Anomalous usage — no location mismatch",
-    description: "Zero-usage plus a roaming change, but all location sources agree (not spoofing). Expected: anomalous-usage, held for human review — never auto-acted on.",
+    description: "Zero-usage plus a roaming change, but all location sources agree (not a location/identity mismatch). Expected: anomalous-usage, held for human review — never auto-acted on.",
   },
   scenario_7_insufficient_evidence: {
     number: 7,

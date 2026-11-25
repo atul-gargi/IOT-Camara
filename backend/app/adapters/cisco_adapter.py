@@ -19,6 +19,7 @@ def get_device_usage(iccid: str, usage_mb: float, baseline_mb: float,
         "baselineUsageMB": baseline_mb,
         "zeroUsage": zero_usage,
         "roamingChange": roaming_change,
+        "_source": "cisco-contract-simulation",
     }
 
 
@@ -37,15 +38,20 @@ def usage_anomaly_score(usage: dict) -> float:
     return max(0.0, min(100.0, spike_score * 0.8 + roaming_bonus))
 
 
-def get_session_details(iccid: str, session_ip: str, lat: float | None, lon: float | None,
-                         cell_id: str = "CELL-0001", status: str = "ACTIVE") -> dict:
+def get_session_details(iccid: str, session_ip: str) -> dict:
+    """Real, documented response shape only (developer.cisco.com/docs/control-center/
+    get-session-details/): iccid, dateSessionStarted, dateSessionEnded, ipAddress,
+    ipv6Address. A prior version invented `sessionLocation`/`cellId`/`status` fields that
+    don't exist on this API at all, and used the fabricated location as a "3rd independent
+    source" for spoof detection -- see triage.py's score_spoof docstring for the fix."""
+    now = datetime.datetime.utcnow()
     return {
         "iccid": iccid,
-        "sessionIp": session_ip,
-        "cellId": cell_id,
-        "status": status,
-        "sessionLocation": {"latitude": lat, "longitude": lon} if lat is not None else None,
-        "lastSessionStart": datetime.datetime.utcnow().isoformat() + "Z",
+        "dateSessionStarted": (now - datetime.timedelta(minutes=30)).isoformat() + "Z",
+        "dateSessionEnded": None,  # None = session still current/active
+        "ipAddress": session_ip,
+        "ipv6Address": None,
+        "_source": "cisco-contract-simulation",
     }
 
 
@@ -68,6 +74,7 @@ def send_sms(iccid: str, msisdn: str, message: str, will_succeed: bool) -> dict:
         "msisdn": msisdn,
         "status": "DELIVERED" if will_succeed else "FAILED",
         "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+        "_source": "cisco-contract-simulation",
     }
 
 

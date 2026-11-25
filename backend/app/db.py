@@ -2,7 +2,8 @@ import datetime
 import json
 
 from sqlalchemy import (
-    Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, create_engine
+    Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, create_engine,
+    inspect, text,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
@@ -18,6 +19,16 @@ class Device(Base):
     iccid = Column(String, primary_key=True)
     msisdn = Column(String, index=True)
     session_ip = Column(String, nullable=True)
+    customer_id = Column(String, nullable=True)  # the enterprise customer this asset belongs to --
+    # also doubles as the tenant-scoping key (app/tenant_scope.py): a partner account only ever
+    # sees its own customer_id's devices/incidents; Telstra (admin) sees everything (2026-11-21).
+    industry = Column(String, nullable=True)  # e.g. "cold-chain-logistics", "utilities-water" -- for
+    # fleet-level filtering once there are many customers across many sectors, not itself a access
+    # control boundary (customer_id is).
+    vendor = Column(String, nullable=True)  # the platform/data-source this asset's telemetry actually
+    # comes through in the real world (Cisco Jasper, Fleet Complete, a customer's own IoT platform,
+    # etc. -- see Telstra SharePoint brief §5.3) -- informational/filterable, not itself load-bearing
+    # in the triage engine.
     asset_name = Column(String)
     asset_type = Column(String)
     suburb = Column(String)
@@ -32,6 +43,16 @@ class Device(Base):
     # its live position -- an overlap miss against that geofence is much weaker evidence
     # on its own than it would be for a fixed asset.
     mobility_type = Column(String, default="fixed")  # "fixed" | "mobile"
+
+    # Continuum's own memory of this device's last Telstra Location Retrieval reading --
+    # CAMARA's Location Retrieval has no history of its own, it's a single current snapshot
+    # per call, so "has this device moved since last time" only exists if Continuum stores
+    # and updates this itself (see scenario_player.py's `S`/stationary derivation). Only
+    # meaningful for mobility_type="fixed" devices -- see that derivation for why.
+    last_known_lat = Column(Float, nullable=True)
+    last_known_lon = Column(Float, nullable=True)
+    last_known_radius_m = Column(Float, nullable=True)
+    last_known_at = Column(DateTime, nullable=True)
 
     def geofence(self):
         return json.loads(self.expected_geofence)
@@ -53,6 +74,14 @@ class Incident(Base):
     # incident_id, which is unique per row by construction -- every scenario run creates fresh
     # incidents, so the guard could never actually find a match (Opus review finding M10).
     idempotency_key = Column(String, nullable=True, index=True)
+    # Which self-serve login (Login.jsx's "dNNN" id) created this incident, or NULL for
+    # anything raised by the literal Admin/NationalFreight logins or the self-test suite
+    # (2026-11-25 feature request: "multiple users can try the application simultaneously
+    # ... incidents raised ... should be independent of other users"). Distinct from
+    # `Device.customer_id`/tenant scoping -- a dNNN login sees every tenant's DEVICES (full
+    # Admin-style visibility), but only its OWN incidents/actions, so two people trying the
+    # app at once never see each other's clicks. See app/tenant_scope.py's current_owner.
+    owner = Column(String, nullable=True, index=True)
     evidence_json = Column(Text)  # dict of raw signals + all hypothesis scores
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
@@ -82,7 +111,16 @@ class Action(Base):
 
 class WeightConfig(Base):
     __tablename__ = "weight_config"
-    id = Column(Integer, primary_key=True)  # singleton row, id=1
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    # NULL = the one shared row every Admin/NationalFreight login reads/writes (formerly
+    # the sole singleton, id=1) -- a non-NULL value is one self-serve dNNN login's OWN copy
+    # of the decision rubric (2026-11-25: "configuration settings ... should be independent
+    # of other users"), looked up by this column, not by a fixed id, since there can now be
+    # many rows. Not declared `unique=True` so the lightweight auto-migration in
+    # `_add_missing_columns` (a plain ADD COLUMN) can add it to an existing table --
+    # uniqueness is enforced at the application layer (weights_config.py always looks up
+    # by owner before deciding insert-vs-update, never blind-inserts a second row for one).
+    owner = Column(String, nullable=True, index=True)
     config_json = Column(Text)
 
 
@@ -98,6 +136,35 @@ class AuditLog(Base):
 
 def init_db():
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns():
+    """Lightweight auto-migration. This is a hackathon POC with no migration tool
+    (no Alembic) and no real user data to protect yet -- `create_all()` only creates
+    tables that don't exist, it never alters an existing table's columns, so a DB file
+    created before a model gained a new field (e.g. Device.last_known_lat/lon/radius_m/at,
+    §16.9) breaks every query that touches it with a raw 'no such column' SQLite error
+    at request time instead of failing fast at startup. §16.9/§16.10 both noted this as
+    an open risk and told people to delete continuum.db by hand after pulling a schema
+    change -- which doesn't work for a docker volume nobody remembers to touch. This
+    walks every mapped table that already exists, finds columns the live DB is missing,
+    and ADD COLUMNs them (always nullable, so this is a safe additive-only operation,
+    never a drop/rename/type-change) -- enough to stop this specific recurring failure,
+    not a substitute for real migrations once there's real data to preserve across a
+    genuinely incompatible change."""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue  # brand new table, create_all() just built it with every column
+            existing_columns = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in existing_columns:
+                    continue
+                col_type = column.type.compile(engine.dialect)
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {col_type}'))
 
 
 def get_session():

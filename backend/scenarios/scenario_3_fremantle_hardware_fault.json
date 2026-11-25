@@ -1,6 +1,6 @@
 {
   "name": "scenario_3_fremantle_hardware_fault",
-  "description": "Fremantle WA 6160 - SIM drops, no matching outage, location stationary at customer site, SMS diagnostic ping fails. Expected: device-fault, technician dispatched.",
+  "description": "Fremantle WA 6160 - SIM drops, no matching outage, SMS diagnostic ping fails. Two devices: a FIXED depot sensor, where a real Location Retrieval reading overlapping its last-known position corroborates device-fault; and a MOBILE field van with the exact same symptoms, where position-overlap can't be used as corroboration (movement is expected, not a fault signal) -- demonstrating the same evidence yields LESS confidence for a mobile asset, correctly routed to human review instead of an automatic dispatch. Expected: ICCID-FRE-0003 -> device-fault, technician dispatched. ICCID-FRE-0010 -> insufficient-evidence, held for review.",
   "events": [
     {
       "device_iccid": "ICCID-FRE-0003",
@@ -11,9 +11,21 @@
         "affected_area_wkt": null,
         "suburb_match": false
       },
+      "location_retrieval": { "lat": -32.0569, "lon": 115.7439, "radius_m": 150 },
       "usage": { "usage_mb": 5, "baseline_mb": 5, "zero_usage": false, "roaming_change": false },
-      "sms_ping": { "attempted": true, "will_succeed": false },
-      "stationary": true
+      "sms_ping": { "attempted": true, "will_succeed": false }
+    },
+    {
+      "device_iccid": "ICCID-FRE-0010",
+      "connectivity_loss": true,
+      "network_availability": {
+        "planned": false,
+        "current": false,
+        "affected_area_wkt": null,
+        "suburb_match": false
+      },
+      "usage": { "usage_mb": 5, "baseline_mb": 5, "zero_usage": false, "roaming_change": false },
+      "sms_ping": { "attempted": true, "will_succeed": false }
     }
   ]
 }

@@ -1,5 +1,61 @@
 const BASE = "/api";
 
+// Partner-account tenant switcher (2026-11-21) -- see backend/app/tenants.py's module
+// docstring for the honest caveat: this is a demo "acting as" identity, not real auth.
+// `null`/unset means Telstra/admin (sees everything); every other value is a customer_id
+// from GET /api/tenants, and every list endpoint below scopes its response to it.
+const TENANT_STORAGE_KEY = "continuum:tenant";
+let currentTenant = null;
+try {
+  currentTenant = localStorage.getItem(TENANT_STORAGE_KEY) || null;
+} catch {
+  // private-browsing/blocked storage -- fall back to admin, not worth surfacing
+}
+
+function setTenant(tenantId) {
+  currentTenant = tenantId || null;
+  try {
+    if (currentTenant) localStorage.setItem(TENANT_STORAGE_KEY, currentTenant);
+    else localStorage.removeItem(TENANT_STORAGE_KEY);
+  } catch {
+    // ignore -- see above
+  }
+}
+
+function getTenant() {
+  return currentTenant;
+}
+
+// Owner (2026-11-25 feature request: "Allow any user to login as their own user-id dxxxxx
+// ... It should be able to see all devices just like Admin. However, ... incidents raised
+// etc. should be independent of other users") -- a SEPARATE dimension from tenant. Tenant
+// scopes which DEVICES are visible (a self-serve login sends none, full Admin-style
+// visibility); owner scopes which INCIDENTS/ACTIONS/AUDIT ENTRIES/CONFIG are visible, so two
+// people trying the app at once don't see or act on each other's clicks. Persisted the same
+// way as tenant -- its own localStorage key, read synchronously at module load, so a page
+// refresh sends the right header from the very first request, not just after re-logging in.
+const OWNER_STORAGE_KEY = "continuum:owner";
+let currentOwner = null;
+try {
+  currentOwner = localStorage.getItem(OWNER_STORAGE_KEY) || null;
+} catch {
+  // private-browsing/blocked storage -- fall back to no owner scoping, not worth surfacing
+}
+
+function setOwner(ownerId) {
+  currentOwner = ownerId || null;
+  try {
+    if (currentOwner) localStorage.setItem(OWNER_STORAGE_KEY, currentOwner);
+    else localStorage.removeItem(OWNER_STORAGE_KEY);
+  } catch {
+    // ignore -- see above
+  }
+}
+
+function getOwner() {
+  return currentOwner;
+}
+
 async function handle(res) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -8,40 +64,56 @@ async function handle(res) {
   return res.json();
 }
 
+// All requests go through this so the current tenant header is never forgotten on a new
+// call site -- endpoints that don't care about it (scenarios, config, actions) just ignore
+// the header, so this is safe to send unconditionally rather than threading a tenant
+// param through every single api.js function.
+function request(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (currentTenant) headers["X-Tenant"] = currentTenant;
+  if (currentOwner) headers["X-Owner"] = currentOwner;
+  return fetch(`${BASE}${path}`, { ...options, headers }).then(handle);
+}
+
+function postJson(path, body) {
+  return request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export const api = {
-  listScenarios: () => fetch(`${BASE}/scenarios`).then(handle),
-  runScenario: (name) =>
-    fetch(`${BASE}/scenarios/${name}/run`, { method: "POST" }).then(handle),
-  listIncidents: () => fetch(`${BASE}/incidents`).then(handle),
-  getIncident: (id) => fetch(`${BASE}/incidents/${id}`).then(handle),
-  resolveIncident: (id) =>
-    fetch(`${BASE}/incidents/${id}/resolve`, { method: "POST" }).then(handle),
-  listDevices: () => fetch(`${BASE}/devices`).then(handle),
-  listAuditLog: () => fetch(`${BASE}/audit`).then(handle),
-  getConfig: () => fetch(`${BASE}/config`).then(handle),
-  updateConfig: (weights) =>
-    fetch(`${BASE}/config`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weights }),
-    }).then(handle),
-  resetConfig: () => fetch(`${BASE}/config/reset`, { method: "POST" }).then(handle),
-  approveAction: (id, operator, reason) =>
-    fetch(`${BASE}/actions/${id}/approve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operator, reason }),
-    }).then(handle),
-  rejectAction: (id, operator, reason) =>
-    fetch(`${BASE}/actions/${id}/reject`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operator, reason }),
-    }).then(handle),
-  overrideAction: (id, operator, reason) =>
-    fetch(`${BASE}/actions/${id}/override`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operator, reason }),
-    }).then(handle),
+  setTenant,
+  getTenant,
+  setOwner,
+  getOwner,
+  listTenants: () => request("/tenants"),
+  listScenarios: () => request("/scenarios"),
+  getScenario: (name) => request(`/scenarios/${name}`),
+  runScenario: (name) => request(`/scenarios/${name}/run`, { method: "POST" }),
+  runCustomOutage: (suburb, state) => postJson("/scenarios/custom-outage", { suburb, state: state || null }),
+  resetDemoData: () => request("/scenarios/reset", { method: "POST" }),
+  listJourneys: () => request("/journeys"),
+  getJourneyStatus: (name) => request(`/journeys/${name}/status`),
+  startJourney: (name) => request(`/journeys/${name}/start`, { method: "POST" }),
+  continueJourney: (name) => request(`/journeys/${name}/continue`, { method: "POST" }),
+  triggerJourneyLeg: (name, legType) => request(`/journeys/${name}/legs/${legType}/trigger`, { method: "POST" }),
+  updateJourneyPosition: (name, lat, lon) => postJson(`/journeys/${name}/position`, { lat, lon }),
+  listIncidents: () => request("/incidents"),
+  getIncident: (id) => request(`/incidents/${id}`),
+  resolveIncident: (id) => request(`/incidents/${id}/resolve`, { method: "POST" }),
+  requestTechnicianDispatch: (id, operator) => postJson(`/incidents/${id}/request-technician-dispatch`, { operator }),
+  listDevices: () => request("/devices"),
+  listAuditLog: () => request("/audit"),
+  getConfig: () => request("/config"),
+  updateConfig: (weights) => request("/config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weights }),
+  }),
+  resetConfig: () => request("/config/reset", { method: "POST" }),
+  approveAction: (id, operator, reason) => postJson(`/actions/${id}/approve`, { operator, reason }),
+  rejectAction: (id, operator, reason) => postJson(`/actions/${id}/reject`, { operator, reason }),
+  overrideAction: (id, operator, reason) => postJson(`/actions/${id}/override`, { operator, reason }),
 };

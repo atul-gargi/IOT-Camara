@@ -1,0 +1,1014 @@
+{
+  "openapi": "3.0.2",
+  "info": {
+    "title": "IoT Loss of Connectivity API",
+    "version": "0.1.0",
+    "description": ""
+  },
+  "servers": [
+    {
+      "url": "https://prod.okapi.ogw.evolve.okapi.telstra.com/mobility/products-api"
+    }
+  ],
+  "tags": [],
+  "components": {
+    "schemas": {
+      "errorItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "issue",
+          "suggested_action"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable error code",
+            "example": "RESOURCE_NOT_FOUND"
+          },
+          "issue": {
+            "type": "string",
+            "description": "What is wrong, or the name of the field that is wrong",
+            "example": "The requested subscriptionId was not found."
+          },
+          "location": {
+            "type": "string",
+            "description": "Where the error occurred, for example header, body, path, query or service",
+            "example": "path"
+          },
+          "value": {
+            "type": "string",
+            "description": "The value that caused the error. Set for errors on the subscriptionId path parameter and omitted for header errors.",
+            "example": "a1691659-808b-48b4-bc59-69816a4b3cfd"
+          },
+          "fieldName": {
+            "type": "string",
+            "description": "The name of the header, body field, path parameter or query parameter that caused the error",
+            "example": "subscriptionId"
+          },
+          "suggested_action": {
+            "type": "string",
+            "description": "What to do to resolve the error",
+            "example": "Check the subscriptionId and try again. If the issue persists, contact support at telstradev@team.telstra.com."
+          }
+        }
+      },
+      "errorResponse": {
+        "type": "object",
+        "required": [
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "description": "One or more errors that caused the request to fail",
+            "items": {
+              "$ref": "#/components/schemas/errorItem"
+            }
+          }
+        }
+      },
+      "response400": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/errorResponse"
+          }
+        ],
+        "example": {
+          "errors": [
+            {
+              "code": "FIELD_INVALID",
+              "issue": "content-type",
+              "location": "header",
+              "fieldName": "content-type",
+              "suggested_action": "Check the content-type. It should be 'application/json'."
+            }
+          ]
+        }
+      },
+      "response401": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/errorResponse"
+          }
+        ],
+        "example": {
+          "errors": [
+            {
+              "code": "TOKEN_INVALID",
+              "issue": "The access token is invalid.",
+              "location": "header",
+              "fieldName": "authorization",
+              "suggested_action": "Check the Authorization header. It should contain a valid Bearer access token."
+            }
+          ]
+        }
+      },
+      "response403": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/errorResponse"
+          }
+        ],
+        "example": {
+          "errors": [
+            {
+              "code": "SUBSCRIPTION_FORBIDDEN",
+              "issue": "The caller is not authorised to access the requested subscription.",
+              "location": "path",
+              "value": "a1691659-808b-48b4-bc59-69816a4b3cfd",
+              "fieldName": "subscriptionId",
+              "suggested_action": "Check that the authenticated caller is authorised to manage the requested msisdn or subscription. If the issue persists, contact support at telstradev@team.telstra.com."
+            }
+          ]
+        }
+      },
+      "response404": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/errorResponse"
+          }
+        ],
+        "example": {
+          "errors": [
+            {
+              "code": "RESOURCE_NOT_FOUND",
+              "issue": "The requested subscriptionId was not found.",
+              "location": "path",
+              "value": "a1691659-808b-48b4-bc59-69816a4b3cfd",
+              "fieldName": "subscriptionId",
+              "suggested_action": "Check the subscriptionId and try again. If the issue persists, contact support at telstradev@team.telstra.com."
+            }
+          ]
+        }
+      },
+      "response500": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/errorResponse"
+          }
+        ],
+        "example": {
+          "errors": [
+            {
+              "code": "UNKNOWN",
+              "issue": "Unknown",
+              "location": "service",
+              "suggested_action": "Please try again. If the issue persists, contact support at telstradev@team.telstra.com."
+            }
+          ]
+        }
+      },
+      "response503": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/errorResponse"
+          }
+        ],
+        "example": {
+          "errors": [
+            {
+              "code": "SERVICE_UNAVAILABLE",
+              "issue": "The server is temporarily unable to handle the request.",
+              "location": "service",
+              "suggested_action": "Please try again later. If the issue persists, email us for support at telstradev@team.telstra.com"
+            }
+          ]
+        }
+      },
+      "SubscriptionsResponse": {
+        "type": "object",
+        "properties": {
+          "correlation-id": {
+            "type": "string",
+            "description": "Unique correlation ID for the request",
+            "format": "uuid",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "status": {
+            "type": "integer",
+            "description": "HTTP status code for the response",
+            "example": 207
+          },
+          "timeStamp": {
+            "type": "integer",
+            "description": "Epoch timestamp when the response was generated",
+            "example": 1778573441364
+          },
+          "message": {
+            "type": "string",
+            "description": "Indicates whether all subscriptions were successful or partial_success",
+            "example": "successful"
+          },
+          "subscriptions": {
+            "type": "array",
+            "description": "List of subscription results for each device",
+            "items": {
+              "type": "object",
+              "required": [
+                "subscriptionId",
+                "msisdn",
+                "status",
+                "notificationDestination"
+              ],
+              "properties": {
+                "subscriptionId": {
+                  "type": "string",
+                  "description": "Identifier of the subscription resource",
+                  "example": "a1691659-808b-48b4-bc59-69816a4b3cfd"
+                },
+                "msisdn": {
+                  "type": "string",
+                  "description": "MSISDN successfully subscribed",
+                  "example": "61412345678"
+                },
+                "status": {
+                  "type": "integer",
+                  "description": "Status code (201 for success)",
+                  "example": 201
+                },
+                "notificationDestination": {
+                  "type": "string",
+                  "description": "Callback URL for event notifications",
+                  "example": "https://test.com/"
+                }
+              }
+            }
+          },
+          "errors": {
+            "type": "array",
+            "description": "Optional array of errors for failed subscriptions",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "message-content",
+                "status"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Error type",
+                  "example": "AUTHORIZATION_ERROR"
+                },
+                "message-content": {
+                  "type": "string",
+                  "description": "Error message",
+                  "example": "You do not have access to this device - 61412345678"
+                },
+                "status": {
+                  "type": "integer",
+                  "description": "Status code for this error (e.g., 403, 409)",
+                  "example": 403
+                },
+                "msisdn": {
+                  "type": "string",
+                  "description": "MSISDN for which the error occurred",
+                  "example": "61412345678"
+                },
+                "notificationDestination": {
+                  "type": "string",
+                  "description": "Callback URL for event notifications",
+                  "example": "https://test.com/"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Optional downstream authorization/failure reason payload",
+                  "example": "{\"errorList\":[{\"code\":\"403 FORBIDDEN\",\"issue\":\"Access denied for this device\"}]}"
+                }
+              }
+            }
+          }
+        },
+        "example": {
+          "correlation-id": "550e8400-e29b-41d4-a716-446655440000",
+          "status": 207,
+          "timeStamp": 1778573441364,
+          "message": "partial_success",
+          "subscriptions": [
+            {
+              "subscriptionId": "a1691659-808b-48b4-bc59-69816a4b3cfd",
+              "msisdn": "61412345678",
+              "status": 201,
+              "notificationDestination": "https://www.test.com/"
+            }
+          ],
+          "errors": [
+            {
+              "type": "AUTHORIZATION_ERROR",
+              "message-content": "You do not have access to this device - 61412345678",
+              "status": 403,
+              "msisdn": "61412345678",
+              "notificationDestination": "https://www.test.com/",
+              "reason": "{\"errorList\":[{\"code\":\"403 FORBIDDEN\",\"issue\":\"Access denied for this device\"}]}"
+            },
+            {
+              "type": "SUBSCRIPTION_EXISTS",
+              "message-content": "A subscription already exists for this device - 61412345678",
+              "status": 409,
+              "msisdn": "61412345678",
+              "notificationDestination": "https://www.test.com/"
+            }
+          ]
+        }
+      },
+      "GetSubscriptionsResponse": {
+        "type": "object",
+        "properties": {
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subscriptionId": {
+                  "type": "string",
+                  "example": "a1691659-808b-48b4-bc59-69816a4b3cfd"
+                },
+                "msisdn": {
+                  "type": "string",
+                  "example": "61412345678"
+                },
+                "notificationDestination": {
+                  "type": "string",
+                  "example": "https://callback.test"
+                }
+              }
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "example": "b1691659-808b-48b4-bc59-69816a4b3cfd"
+          },
+          "limit": {
+            "type": "integer",
+            "example": 100
+          }
+        }
+      },
+      "GetSubscriptionResponse": {
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "description": "Identifier of the subscription resource",
+            "example": "a1691659-808b-48b4-bc59-69816a4b3cfd"
+          },
+          "msisdn": {
+            "type": "string",
+            "description": "The subscribed device MSISDN",
+            "example": "61412345678"
+          },
+          "notificationDestination": {
+            "type": "string",
+            "description": "Callback URL for event notifications",
+            "example": "https://test.com/"
+          }
+        }
+      },
+      "SubscriptionsRequest": {
+        "type": "object",
+        "required": [
+          "monitoringType",
+          "subscriptions"
+        ],
+        "properties": {
+          "monitoringType": {
+            "type": "string",
+            "description": "The event you want to subscribe to. This will be LOSS_OF_CONNECTIVITY",
+            "example": "LOSS_OF_CONNECTIVITY"
+          },
+          "subscriptions": {
+            "type": "array",
+            "minItems": 1,
+            "description": "List of subscription objects (at least one required). Duplicate msisdn values are rejected across the full payload.",
+            "items": {
+              "type": "object",
+              "required": [
+                "msisdn",
+                "notificationDestination"
+              ],
+              "properties": {
+                "msisdn": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "description": "The MSISDNs of the devices you want to subscribe (at least one required). Each value must match AU mobile e.164 format and start with 614 or 619.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "example": [
+                    "61412345678",
+                    "61912345679"
+                  ]
+                },
+                "notificationDestination": {
+                  "type": "string",
+                  "description": "Callback URL for event notifications",
+                  "example": "https://www.test.com/"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/loss-of-connectivity/v0/subscriptions": {
+      "post": {
+        "tags": [
+          "Loss of Connectivity"
+        ],
+        "summary": "Subscribe to Loss of Connectivity events",
+        "description": "Endpoint to subscribe to Loss of Connectivity events for specified MSISDNs.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "description": "A header in the format 'Bearer {access_token}'",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Charset",
+            "description": "Acceptable character set for the response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept",
+            "description": "Acceptable response media type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "correlation-id",
+            "required": true,
+            "description": "Unique Correlation ID (UUID v4) for end-to-end request tracing",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          {
+            "in": "header",
+            "name": "Content-Language",
+            "required": true,
+            "description": "The language of the content",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Content-Type",
+            "required": true,
+            "description": "Content Type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionsResponse"
+                }
+              }
+            }
+          },
+          "207": {
+            "description": "Partial success - some subscriptions failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Returns a canonical `errors` array describing the validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. Returns a canonical `errors` array when the access token is missing or invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response401"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response403"
+                },
+                "example": {
+                  "errors": [
+                    {
+                      "code": "FORBIDDEN",
+                      "issue": "The authenticated account is not subscribed to this API.",
+                      "suggested_action": "Please ensure your application has an active subscription in the Telstra Developer Portal for this API product and environment, then retry the request. If the issue persists, contact support at telstradev@team.telstra.com."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. Returns a canonical `errors` array when the subscription resource cannot be found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response404"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error. Returns a canonical `errors` array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable. Returns a canonical `errors` array for downstream service failures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response503"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Loss of Connectivity"
+        ],
+        "summary": "List subscriptions owned by the authenticated caller",
+        "description": "Returns a cursor-paged list of Loss of Connectivity subscriptions owned by the authenticated caller.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Maximum number of subscriptions to return"
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cursor returned by the previous page response"
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "description": "A header in the format 'Bearer {access_token}'",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Charset",
+            "description": "Acceptable character set for the response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept",
+            "description": "Acceptable response media type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "correlation-id",
+            "required": true,
+            "description": "Unique Correlation ID (UUID v4) for end-to-end request tracing",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          {
+            "in": "header",
+            "name": "Content-Language",
+            "required": true,
+            "description": "The language of the content",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Content-Type",
+            "required": true,
+            "description": "Content Type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owned subscriptions returned successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSubscriptionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Returns a canonical `errors` array describing the validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. Returns a canonical `errors` array when the access token is missing or invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response401"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. Returned when the caller is not authorised to access the subscriptions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response403"
+                },
+                "example": {
+                  "errors": [
+                    {
+                      "code": "SUBSCRIPTION_FORBIDDEN",
+                      "issue": "The caller is not authorised to access the requested subscription.",
+                      "location": "header",
+                      "fieldName": "authorization",
+                      "suggested_action": "Check that the authenticated caller is authorised to manage the requested msisdn or subscription. If the issue persists, contact support at telstradev@team.telstra.com."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error. Returns a canonical `errors` array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response500"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loss-of-connectivity/v0/subscriptions/{subscriptionId}": {
+      "get": {
+        "tags": [
+          "Loss of Connectivity"
+        ],
+        "summary": "Get subscription details by subscriptionId",
+        "description": "Retrieve the details of a specific subscription using its subscriptionId.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The unique identifier of the subscription"
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "description": "A header in the format 'Bearer {access_token}'",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Charset",
+            "description": "Acceptable character set for the response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept",
+            "description": "Acceptable response media type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "correlation-id",
+            "required": true,
+            "description": "Unique Correlation ID (UUID v4) for end-to-end request tracing",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          {
+            "in": "header",
+            "name": "Content-Language",
+            "required": true,
+            "description": "The language of the content",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Content-Type",
+            "required": true,
+            "description": "Content Type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Subscription details found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSubscriptionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Returns a canonical `errors` array describing the validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. Returns a canonical `errors` array when the access token is missing or invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response401"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. Returns a canonical `errors` array when the subscription resource cannot be found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response404"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error. Returns a canonical `errors` array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response500"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Loss of Connectivity"
+        ],
+        "summary": "Delete a subscription by subscriptionId",
+        "description": "Deletes the subscription resource identified by the given subscriptionId.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The unique identifier of the subscription to delete",
+            "example": "a1691659-808b-48b4-bc59-69816a4b3cfd"
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "description": "A header in the format 'Bearer {access_token}'",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Charset",
+            "description": "Acceptable character set for the response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept",
+            "description": "Acceptable response media type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "correlation-id",
+            "required": true,
+            "description": "Unique Correlation ID (UUID v4) for end-to-end request tracing",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          {
+            "in": "header",
+            "name": "Content-Language",
+            "required": true,
+            "description": "The language of the content",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Content-Type",
+            "required": true,
+            "description": "Content Type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Subscription deleted successfully. No content returned."
+          },
+          "400": {
+            "description": "Invalid request. Returns a canonical `errors` array describing the validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized. Returns a canonical `errors` array when the access token is missing or invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response401"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found. Returns a canonical `errors` array when the subscription resource cannot be found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response404"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error. Returns a canonical `errors` array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable. Returns a canonical `errors` array for downstream service failures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/response503"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,7 +12,7 @@ import os
 from app.adapters import telstra_adapter, cisco_adapter
 from app import geo, triage, action_executor, weights_config
 from app.config import SCENARIOS_DIR
-from app.db import AuditLog, Device, Incident, get_session
+from app.db import Action, AuditLog, Device, Incident, get_session
 
 
 def list_scenarios() -> list[str]:
@@ -27,6 +27,15 @@ def _load(scenario_name: str) -> dict:
         return json.load(f)
 
 
+def scenario_device_iccids(scenario_name: str) -> list[str]:
+    """Which devices a scenario JSON would affect, WITHOUT running it (2026-11-24 feature
+    request: clicking a scenario in Simulators should preview its devices on the map, not
+    immediately run it again). Just reads `cfg["events"]`, the same list `run_scenario`
+    iterates -- raises FileNotFoundError same as `_load` if the name doesn't exist."""
+    cfg = _load(scenario_name)
+    return [e["device_iccid"] for e in cfg["events"] if e.get("device_iccid")]
+
+
 def _verification_mismatch(result: str | None, match_rate: float | None) -> float | None:
     if result is None:
         return None
@@ -39,7 +48,7 @@ def _verification_mismatch(result: str | None, match_rate: float | None) -> floa
     return None
 
 
-def _process_device_event(session, scenario_name: str, event: dict, weights: dict) -> Incident:
+def _process_device_event(session, scenario_name: str, event: dict, weights: dict, owner: str | None = None) -> Incident:
     device = session.get(Device, event["device_iccid"])
     na_cfg = event.get("network_availability", {})
     lv_cfg = event.get("location_verification")
@@ -47,8 +56,14 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
     usage_cfg = event.get("usage")
     session_cfg = event.get("session")
     sms_cfg = event.get("sms_ping")
-    device_gps = event.get("device_reported_gps")
-    device_point = (device_gps["lat"], device_gps["lon"]) if device_gps else None
+    gps_cfg = event.get("device_gps")
+    # Reinstated as an optional 3rd signal for location-identity-inconsistency (2026-11-24:
+    # "use any or all three inputs if available" alongside Telstra's and Cisco's). Still a
+    # scripted "ground truth" straight from scenario config -- there's no real device-side
+    # GPS ingestion API in this stack -- but it's now compared against Telstra's own real
+    # network-measured point (Location Retrieval), not a fabricated "Cisco session
+    # location" the way the earlier, removed 3-way check was. See the device_gps block
+    # below and triage.score_identity_inconsistency for how it's used.
 
     api_calls = []  # spec: collapsible per-incident trace of every API call, input & output
 
@@ -57,7 +72,18 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         # outage-overlap %), kept separate from `output` so the UI never implies the raw
         # API actually returned a field it didn't (Network Availability has no matchRate
         # of its own -- that's this app's geo-normalization layer, spec §9/§14.1).
+        #
+        # `_source` (live-sandbox / simulated / scenario-override / cisco-contract-simulation,
+        # set by the adapter) is popped out into its own `source` key rather than left inside
+        # `output` -- it's metadata about HOW this data was obtained, not a field the real API
+        # actually returns, and leaving it in `output` would misrepresent the real response
+        # shape (Copilot review 2026-11-19, finding #3: make live-vs-simulated evidence visible
+        # without pretending it's part of the contract).
+        output = dict(output)
+        source = output.pop("_source", None)
         entry = {"api": api_name, "input": inputs, "output": output}
+        if source is not None:
+            entry["source"] = source
         if derived is not None:
             entry["derived"] = derived
         api_calls.append(entry)
@@ -73,9 +99,17 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         _trace("Telstra Loss of Connectivity (subscription event)", loc_input, loc_response)
 
     # --- Telstra Network Availability ---
-    na_input = {"suburb": device.suburb, "state": device.state, "postcode": device.postcode}
+    # Every static-asset scenario relies on the device's own registered suburb/state/
+    # postcode, but a moving asset's outage-relevant location changes leg by leg -- the
+    # journey engine (journey_engine.py) passes an explicit per-event override here rather
+    # than mutating the shared Device row. Falls back to the device's registered location
+    # exactly as before when the event doesn't specify one (every existing scenario).
+    loc_suburb = na_cfg.get("suburb", device.suburb)
+    loc_state = na_cfg.get("state", device.state)
+    loc_postcode = na_cfg.get("postcode", device.postcode)
+    na_input = {"suburb": loc_suburb, "state": loc_state, "postcode": loc_postcode}
     na_response = telstra_adapter.get_network_availability(
-        device.suburb, device.state, device.postcode,
+        loc_suburb, loc_state, loc_postcode,
         sim_planned=na_cfg.get("planned", False),
         sim_current=na_cfg.get("current", False),
         sim_affected_area_wkt=na_cfg.get("affected_area_wkt"),
@@ -103,13 +137,13 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
             "affected_area_wkt": affected_area_from_response,
             "fallback_suburb_match": affected_area_from_response is None,
             "suburb_match": na_cfg.get("suburb_match", False),
-            "device_suburb": f"{device.suburb}, {device.state} {device.postcode}",
+            "device_suburb": f"{loc_suburb}, {loc_state} {loc_postcode}",
         }
     _trace("Telstra Network Availability (GET /network-availability/v1/status)", na_input, na_response, na_derived)
     # Identifies WHICH outage this device's event was attributed to, so correlation-grouping
     # (§14.4/FR-8) only merges devices affected by the SAME outage, not any 2+ outage-caused
     # incidents in the same scenario run regardless of location (Opus review finding M8).
-    outage_key = affected_area_from_response or f"{device.suburb}|{device.state}|{device.postcode}"
+    outage_key = affected_area_from_response or f"{loc_suburb}|{loc_state}|{loc_postcode}"
 
     # --- Telstra Location Verification ---
     V = None
@@ -129,15 +163,89 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         V = _verification_mismatch(lv_response["verificationResult"], lv_response.get("matchRate"))
 
     # --- Telstra Location Retrieval (network-side point location) ---
-    telstra_point = None
+    S = None
     if lr_cfg:
-        lr_input = {"device": {"phoneNumber": device.msisdn}, "maxSurface": lr_cfg.get("radius_m", 100)}
+        telstra_radius_m = lr_cfg.get("radius_m", 100)
+        lr_input = {"device": {"phoneNumber": device.msisdn}, "maxSurface": telstra_radius_m}
         lr_response = telstra_adapter.retrieve_location(
-            device.msisdn, lr_cfg["lat"], lr_cfg["lon"], lr_cfg.get("radius_m", 100)
+            device.msisdn, lr_cfg["lat"], lr_cfg["lon"], telstra_radius_m
         )
-        _trace("Telstra Location Retrieval (POST /location-retrieval/retrieve)", lr_input, lr_response)
         c = lr_response["area"]["center"]
-        telstra_point = (c["latitude"], c["longitude"])
+        new_area = {"lat": c["latitude"], "lon": c["longitude"], "radius_m": telstra_radius_m}
+
+        # S ("stationary") only has real meaning for a permanently-sited asset -- a mobile
+        # asset (a truck) is EXPECTED to be somewhere different each reading, so "it moved"
+        # is not evidence of anything for one, and asserting a stationary/moved verdict
+        # anyway would be guessing. Left None (excluded from score_fault's formula, not
+        # defaulted to 0) for mobile devices, same treatment as every other unavailable signal.
+        #
+        # Persisting the reading itself (last_known_lat/lon/at) is a SEPARATE question from
+        # "is stationarity a fault signal" -- it's just "where was this asset actually seen",
+        # which is exactly as true for a mobile asset as a fixed one. Fix 2026-11-21: this used
+        # to be nested inside the `mobility_type == "fixed"` branch too, so a mobile device's
+        # Map/Diagnostics "last known location" (and the suspend_sim approve reminder that
+        # points an operator at it) silently never got a reading at all -- even for Scenario
+        # 2's Port Botany truck, the system's own flagship "possible cargo theft" case, despite
+        # a real Location Retrieval call fetching real coordinates for it on every run.
+        overlap_for_trace = None
+        if device.mobility_type == "fixed":
+            if device.last_known_lat is None:
+                # First-ever reading for this device: bootstrap from its registered
+                # geofence (§7) -- "assume it starts out where it was installed" is a
+                # defensible baseline; there is no prior Location Retrieval call to compare
+                # against otherwise.
+                geofence = device.geofence()
+                device.last_known_lat = geofence["lat"]
+                device.last_known_lon = geofence["lon"]
+                device.last_known_radius_m = geofence["radius_m"]
+            last_known_area = {
+                "lat": device.last_known_lat, "lon": device.last_known_lon,
+                "radius_m": device.last_known_radius_m,
+            }
+            overlap_for_trace = geo.area_overlap_percent(new_area, last_known_area)
+            S = 100.0 if overlap_for_trace >= triage.CORRELATION_OVERLAP_THRESHOLD else 0.0
+
+        device.last_known_lat = c["latitude"]
+        device.last_known_lon = c["longitude"]
+        device.last_known_radius_m = telstra_radius_m
+        device.last_known_at = datetime.datetime.utcnow()
+
+        _trace(
+            "Telstra Location Retrieval (POST /location-retrieval/retrieve)", lr_input, lr_response,
+            derived={
+                "new_area": new_area,
+                "mobility_type": device.mobility_type,
+                "stationary_overlap_percent": overlap_for_trace,
+                "stationary": S,
+            } if device.mobility_type == "fixed" else {
+                "new_area": new_area, "mobility_type": device.mobility_type,
+                "note": "position-overlap not evaluated for a mobile asset -- movement is expected, not a fault signal",
+            },
+        )
+
+    # --- Device GPS (self-reported) ---
+    # Compared against Telstra's own real network-measured point when one was taken
+    # (Location Retrieval, above) rather than the device's static registered geofence --
+    # a device claiming to be at its expected address is NOT informative on its own (a
+    # spoofed app can just report the expected address); it's a disagreement with the
+    # network's OWN measurement that's the actual tell.
+    G = None
+    if gps_cfg:
+        reference_area = new_area if lr_cfg else device.geofence()
+        gps_radius_m = gps_cfg.get("accuracy_m", 20)
+        gps_area = {"lat": gps_cfg["lat"], "lon": gps_cfg["lon"], "radius_m": gps_radius_m}
+        gps_overlap = geo.area_overlap_percent(gps_area, reference_area)
+        G = 100.0 - gps_overlap
+        _trace(
+            "Device GPS (self-reported)",
+            {"lat": gps_cfg["lat"], "lon": gps_cfg["lon"], "accuracy_m": gps_radius_m},
+            {"lat": gps_cfg["lat"], "lon": gps_cfg["lon"],
+             "_source": "device-self-reported (simulated -- no real ingestion API exists for this)"},
+            derived={
+                "compared_against": "Telstra network-measured location" if lr_cfg else "registered expected geofence",
+                "mismatch_score": G,
+            },
+        )
 
     # --- Cisco Usage ---
     U = None
@@ -151,50 +259,19 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         U = cisco_adapter.usage_anomaly_score(usage_response)
 
     # --- Cisco Session Details ---
-    cisco_point = None
+    # Real, documented response fields only (confirmed against developer.cisco.com/docs/
+    # control-center/get-session-details/): iccid, dateSessionStarted, dateSessionEnded,
+    # ipAddress, ipv6Address. No location field exists on this API at all -- a prior version
+    # invented a `sessionLocation` lat/lon here and used it as a "3rd independent location
+    # source" for spoof detection, which wasn't a simulation of anything Cisco's real API
+    # does. This call is still genuinely useful evidence (was there a recent/active session,
+    # did it end abruptly), just never for location -- see triage.py's score_spoof docstring.
     if session_cfg:
         session_input = {"iccid": device.iccid, "ip": session_cfg.get("ip", device.session_ip)}
         session_response = cisco_adapter.get_session_details(
             device.iccid, session_cfg.get("ip", device.session_ip),
-            session_cfg.get("lat"), session_cfg.get("lon"),
         )
-        loc = session_response.get("sessionLocation")
-        if loc and loc.get("latitude") is not None:
-            cisco_point = (loc["latitude"], loc["longitude"])
         _trace("Cisco Get Session Details", session_input, session_response)
-
-    # --- 3-way location disagreement (used in the location-spoofed score formula) ---
-    D = None
-    if sum(p is not None for p in (telstra_point, cisco_point, device_point)) >= 2:
-        D = geo.three_way_disagreement([telstra_point, cisco_point, device_point])
-
-    # Corroboration source C (spec §15.1): Cisco-session-vs-device-GPS distance SPECIFICALLY,
-    # not the overall 3-way D above -- D is also driven by the Telstra-vs-GPS gap, which is the
-    # same evidence V already measures. Conflating them let a single signal masquerade as two
-    # independent corroboration sources (Opus review finding C1).
-    Dc = geo.pairwise_disagreement_km_scaled(cisco_point, device_point)
-
-    # Like O above, D/Dc are computed by THIS code from three independently-sourced points --
-    # none of Location Retrieval, Get Session Details or the device's self-reported GPS ever
-    # returns a "these disagree by N km" figure on its own, so without this, the single most
-    # important evidence behind a location-spoofed verdict (the fact that three sources point
-    # at three different places) was never visible anywhere in the UI, only the final D/Dc
-    # numbers in the evidence grid.
-    location_points_derived = None
-    if sum(p is not None for p in (telstra_point, cisco_point, device_point)) >= 2:
-        location_points_derived = {
-            "telstra_point": telstra_point,
-            "cisco_point": cisco_point,
-            "device_reported_point": device_point,
-            "three_way_disagreement_km": D,
-            "cisco_vs_device_km_scaled": Dc,
-        }
-        # Attach to the last location-bearing call made (session details if present, else
-        # location retrieval) so the diagram sits next to evidence the reviewer already expanded.
-        for entry in reversed(api_calls):
-            if entry["api"].startswith("Cisco Get Session Details") or entry["api"].startswith("Telstra Location Retrieval"):
-                entry["derived"] = location_points_derived
-                break
 
     # --- Cisco Send SMS diagnostic ping ---
     P = None
@@ -206,10 +283,14 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         _trace("Cisco Send SMS (diagnostic ping)", sms_input, sms_response)
         P = 100.0 if sms_response["status"] == "FAILED" else 0.0
 
-    S = 100.0 if event.get("stationary") else (0.0 if "stationary" in event else None)
+    # S is computed above, in the Location Retrieval block, from real position-overlap data
+    # (not a scripted scenario flag) -- None for a mobile device or when no Location Retrieval
+    # call was made at all, rather than ever being guessed.
 
-    signals = {"O": O, "TimeMatch": time_match, "V": V, "D": D, "Dc": Dc, "U": U, "P": P, "S": S}
-    result = triage.classify(signals, weights)
+    signals = {"O": O, "TimeMatch": time_match, "V": V, "U": U, "P": P, "S": S, "G": G}
+    # mobility_type isn't a scoring signal -- it's only read by derive_sub_reason to tell
+    # "moved" apart from "tampered with" for a location/identity-inconsistency classification.
+    result = triage.classify({**signals, "mobility_type": device.mobility_type}, weights)
 
     incident = Incident(
         device_iccid=device.iccid,
@@ -220,9 +301,11 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         corroboration_count=result["corroboration_count"],
         planned=planned,
         status="classified",
+        owner=owner,
         evidence_json=json.dumps({
             "signals": signals,
             "scores": result["scores"],
+            "sub_reason": result.get("sub_reason"),
             "weights_used": weights,
             "api_calls": api_calls,
             "outage_key": outage_key,
@@ -233,64 +316,98 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
     return incident
 
 
-def run_scenario(scenario_name: str) -> dict:
+def _finalize_batch(session, scenario_name: str, device_incidents: list[Incident], owner: str | None = None) -> list[Incident]:
+    """Correlates `device_incidents` sharing the same outage_key into parent incidents
+    (2+ members only), then runs action_executor on everything not absorbed into one --
+    factored out of run_scenario (2026-11-24) so the dynamic custom-outage simulation
+    (any user-chosen suburb, no fixed device list) can reuse the exact same
+    correlation/action logic instead of a second, drifting copy of it."""
+    parent_incidents = []
+    correlated_ids = set()
+    if len(device_incidents) >= 2:
+        evidence = [json.loads(i.evidence_json) for i in device_incidents]
+        incident_dicts = [
+            {"classification": i.classification, "scores": ev["scores"], "outage_key": ev["outage_key"]}
+            for i, ev in zip(device_incidents, evidence)
+        ]
+        # Each group is a set of devices sharing the SAME outage_key (§14.1 M8 fix) -- a
+        # scenario with two distinct, unrelated simultaneous outages correctly produces two
+        # separate parent incidents, not one incident merging unrelated outages.
+        groups = triage.group_correlated_incidents(incident_dicts)
+        for group_indices in groups:
+            outage_members = [device_incidents[i] for i in group_indices]
+            avg_conf = sum(i.confidence_score for i in outage_members) / len(outage_members)
+            member_iccids = sorted(i.device_iccid for i in outage_members)
+            parent_incident = Incident(
+                device_iccid=None,
+                idempotency_key=f"group:{','.join(member_iccids)}",
+                scenario=scenario_name,
+                classification="outage-caused",
+                confidence_score=avg_conf,
+                corroboration_count=0,
+                planned=outage_members[0].planned,
+                status="escalated" if not outage_members[0].planned else "suppressed",
+                owner=owner,
+                evidence_json=json.dumps({
+                    "note": "correlated parent incident (FR-8) -- de-duplicates N simultaneous "
+                            "connectivity-loss events inside one outage polygon into one incident",
+                    "member_incident_ids": [i.id for i in outage_members],
+                    "outage_key": incident_dicts[group_indices[0]]["outage_key"],
+                }),
+            )
+            session.add(parent_incident)
+            session.flush()
+            for i in outage_members:
+                i.group_incident_id = parent_incident.id
+                correlated_ids.add(i.id)
+            session.flush()
+            action_executor.execute_action(session, parent_incident, None)
+            parent_incidents.append(parent_incident)
+        session.commit()
+
+    # Any device incident NOT absorbed into a correlated parent gets its own action
+    # (e.g. a device-fault classification mixed in among an outage-affected group).
+    for i in device_incidents:
+        if i.id not in correlated_ids:
+            device = session.get(Device, i.device_iccid) if i.device_iccid else None
+            action_executor.execute_action(session, i, device)
+
+    return parent_incidents
+
+
+class TenantScenarioError(ValueError):
+    """Raised when a tenant-scoped caller tries to run a scenario/outage that touches a
+    device outside its own fleet (2026-11-25 feature request: "disable Simulator
+    scenarios which are outside national freight IOT devices") -- the router maps this to
+    a 403, not the 404 ValueError already means elsewhere in this module."""
+
+
+def run_scenario(scenario_name: str, tenant: str | None = None, owner: str | None = None) -> dict:
     cfg = _load(scenario_name)
+    if tenant is not None:
+        # Belt-and-suspenders with the frontend disabling these buttons for a tenant
+        # login (SimulatorsPage.jsx) -- the API itself must refuse a crafted request that
+        # would create/execute actions against a device outside the caller's own fleet.
+        from app.tenant_scope import tenant_device_iccids
+        session = get_session()
+        try:
+            tenant_iccids = tenant_device_iccids(session, tenant) or set()
+        finally:
+            session.close()
+        scenario_iccids = {e["device_iccid"] for e in cfg["events"] if e.get("device_iccid")}
+        if not scenario_iccids <= tenant_iccids:
+            raise TenantScenarioError(
+                f"scenario '{scenario_name}' affects a device outside this tenant's own fleet"
+            )
     session = get_session()
     try:
-        weights = weights_config.get_weights(session)
+        weights = weights_config.get_weights(session, owner)
         device_incidents = []
         for event in cfg["events"]:
-            incident = _process_device_event(session, scenario_name, event, weights)
+            incident = _process_device_event(session, scenario_name, event, weights, owner)
             device_incidents.append(incident)
 
-        parent_incidents = []
-        correlated_ids = set()
-        if len(device_incidents) >= 2:
-            evidence = [json.loads(i.evidence_json) for i in device_incidents]
-            incident_dicts = [
-                {"classification": i.classification, "scores": ev["scores"], "outage_key": ev["outage_key"]}
-                for i, ev in zip(device_incidents, evidence)
-            ]
-            # Each group is a set of devices sharing the SAME outage_key (§14.1 M8 fix) -- a
-            # scenario with two distinct, unrelated simultaneous outages correctly produces two
-            # separate parent incidents, not one incident merging unrelated outages.
-            groups = triage.group_correlated_incidents(incident_dicts)
-            for group_indices in groups:
-                outage_members = [device_incidents[i] for i in group_indices]
-                avg_conf = sum(i.confidence_score for i in outage_members) / len(outage_members)
-                member_iccids = sorted(i.device_iccid for i in outage_members)
-                parent_incident = Incident(
-                    device_iccid=None,
-                    idempotency_key=f"group:{','.join(member_iccids)}",
-                    scenario=scenario_name,
-                    classification="outage-caused",
-                    confidence_score=avg_conf,
-                    corroboration_count=0,
-                    planned=outage_members[0].planned,
-                    status="escalated" if not outage_members[0].planned else "suppressed",
-                    evidence_json=json.dumps({
-                        "note": "correlated parent incident (FR-8) -- de-duplicates N simultaneous "
-                                "connectivity-loss events inside one outage polygon into one incident",
-                        "member_incident_ids": [i.id for i in outage_members],
-                        "outage_key": incident_dicts[group_indices[0]]["outage_key"],
-                    }),
-                )
-                session.add(parent_incident)
-                session.flush()
-                for i in outage_members:
-                    i.group_incident_id = parent_incident.id
-                    correlated_ids.add(i.id)
-                session.flush()
-                action_executor.execute_action(session, parent_incident, None)
-                parent_incidents.append(parent_incident)
-            session.commit()
-
-        # Any device incident NOT absorbed into a correlated parent gets its own action
-        # (e.g. a device-fault classification mixed in among an outage-affected group).
-        for i in device_incidents:
-            if i.id not in correlated_ids:
-                device = session.get(Device, i.device_iccid) if i.device_iccid else None
-                action_executor.execute_action(session, i, device)
+        parent_incidents = _finalize_batch(session, scenario_name, device_incidents, owner)
 
         # --- Auto-resolve on restoration (FR-10 / Opus review M11a) ---
         # A prior version had no automatic resolution at all -- `resolve_incident` was a
@@ -302,9 +419,10 @@ def run_scenario(scenario_name: str) -> dict:
         # that would run either way.
         restoration = cfg.get("restoration")
         if restoration:
-            targets = parent_incidents if parent_incidents else [
-                i for i in device_incidents if i.id not in correlated_ids
-            ]
+            # `_finalize_batch` only ever creates a parent for a group of 2+ (see
+            # triage.group_correlated_incidents) -- so if no parents came back, nothing
+            # was correlated at all, and every device incident is still its own target.
+            targets = parent_incidents if parent_incidents else device_incidents
             for target in targets:
                 resolved_at = target.created_at + datetime.timedelta(seconds=restoration.get("delay_seconds", 0))
                 _do_resolve(session, target, resolved_at, "auto")
@@ -313,6 +431,70 @@ def run_scenario(scenario_name: str) -> dict:
         session.commit()
         return {
             "scenario": scenario_name,
+            "device_incident_ids": [i.id for i in device_incidents],
+            "parent_incident_ids": [p.id for p in parent_incidents],
+        }
+    finally:
+        session.close()
+
+
+def run_custom_outage(suburb: str, state: str | None = None, tenant: str | None = None, owner: str | None = None) -> dict:
+    """Generic 'declare an unplanned outage in any suburb' simulation (2026-11-24 feature
+    request) -- unlike the 8 hand-authored scenario JSONs, this has no fixed device list:
+    every seeded device registered to the given suburb (and state, if given, to
+    disambiguate a shared suburb name across states) is treated as subscribed to this
+    outage and gets a real connectivity-loss event run through the exact same engine
+    every other scenario uses (_process_device_event). No affected_area WKT polygon
+    exists for an arbitrary user-typed suburb, so this uses the same suburb/state/postcode
+    fallback-match convention every hand-authored scenario already falls back to when it
+    has no polygon either (see geo.outage_overlap_percent).
+
+    `tenant` (2026-11-25 feature request: "disable Simulator scenarios which are outside
+    national freight IOT devices") additionally restricts the match to that tenant's own
+    devices -- a tenant login can only ever declare an outage affecting its own fleet, not
+    merely have the OTHER tenants' matching devices hidden from the result afterward.
+
+    All matched devices are given the SAME literal suburb/state/postcode strings (not each
+    device's own registered values) so they share one outage_key and correlate into a
+    single parent incident when there's more than one -- matching "one outage, several
+    subscribed devices", not several unrelated per-device outages that happen to share a
+    name."""
+    session = get_session()
+    try:
+        weights = weights_config.get_weights(session, owner)
+        suburb_norm = suburb.strip()
+        suburb_lower = suburb_norm.lower()
+        state_lower = state.strip().lower() if state else None
+        matched = [
+            d for d in session.query(Device).all()
+            if (d.suburb or "").strip().lower() == suburb_lower
+            and (state_lower is None or (d.state or "").strip().lower() == state_lower)
+            and (tenant is None or d.customer_id == tenant)
+        ]
+        scenario_name = f"custom_outage_{suburb_lower.replace(' ', '_')}"
+
+        device_incidents = []
+        if matched:
+            canonical_state = state or matched[0].state
+            canonical_postcode = matched[0].postcode
+            for device in matched:
+                event = {
+                    "device_iccid": device.iccid,
+                    "connectivity_loss": True,
+                    "network_availability": {
+                        "suburb": suburb_norm, "state": canonical_state, "postcode": canonical_postcode,
+                        "planned": False, "current": True, "suburb_match": True,
+                    },
+                }
+                incident = _process_device_event(session, scenario_name, event, weights, owner)
+                device_incidents.append(incident)
+
+        parent_incidents = _finalize_batch(session, scenario_name, device_incidents, owner)
+        session.commit()
+        return {
+            "scenario": scenario_name,
+            "suburb": suburb_norm,
+            "matched_device_count": len(matched),
             "device_incident_ids": [i.id for i in device_incidents],
             "parent_incident_ids": [p.id for p in parent_incidents],
         }
@@ -346,6 +528,65 @@ def _do_resolve(session, target: Incident, resolved_at: datetime.datetime, resol
     _resolve_one(target)
     session.flush()
     return resolved_ids
+
+
+def reset_demo_data(owner: str | None = None) -> dict:
+    """Demo/testing-only reset (mirrors weights_config.py's /api/config/reset): wipes every
+    incident, action, and audit-log entry, and clears each device's `last_known_*` fields
+    (Continuum's own memory of its last Location Retrieval reading, §16.9) back to unset so
+    the next scenario run bootstraps fresh from the registered geofence rather than comparing
+    against a stale reading from a previous test run. Leaves devices, their registry fields
+    (customer_id/asset_type/criticality_tier/mobility_type/expected_geofence), and the
+    weights config untouched -- this resets *events*, not the fleet or its configuration.
+
+    `owner` (2026-11-25, self-serve dNNN logins): scopes the wipe to just that owner's OWN
+    incidents/actions/audit entries, leaving everyone else's demo run untouched -- a
+    concurrent user's "start fresh for me" can't blow away another user's in-progress
+    session. Device `last_known_*` is deliberately left alone in this scoped path (that
+    memory is shared, global device state, not owned by any one login -- resetting it would
+    yank another user's truck marker on the map out from under them)."""
+    session = get_session()
+    try:
+        if owner is not None:
+            owned_incident_ids = [i.id for i in session.query(Incident.id).filter_by(owner=owner).all()]
+            deleted_audit = (
+                session.query(AuditLog).filter(AuditLog.incident_id.in_(owned_incident_ids)).delete(synchronize_session=False)
+                if owned_incident_ids else 0
+            )
+            deleted_actions = (
+                session.query(Action).filter(Action.incident_id.in_(owned_incident_ids)).delete(synchronize_session=False)
+                if owned_incident_ids else 0
+            )
+            deleted_incidents = session.query(Incident).filter_by(owner=owner).delete(synchronize_session=False)
+            session.commit()
+            return {
+                "incidents_deleted": deleted_incidents,
+                "actions_deleted": deleted_actions,
+                "audit_entries_deleted": deleted_audit,
+                "devices_reset": 0,
+            }
+        deleted_audit = session.query(AuditLog).delete()
+        deleted_actions = session.query(Action).delete()
+        deleted_incidents = session.query(Incident).delete()
+        reset_devices = (
+            session.query(Device)
+            .filter(Device.last_known_lat.isnot(None))
+            .update({
+                Device.last_known_lat: None,
+                Device.last_known_lon: None,
+                Device.last_known_radius_m: None,
+                Device.last_known_at: None,
+            })
+        )
+        session.commit()
+        return {
+            "incidents_deleted": deleted_incidents,
+            "actions_deleted": deleted_actions,
+            "audit_entries_deleted": deleted_audit,
+            "devices_reset": reset_devices,
+        }
+    finally:
+        session.close()
 
 
 def resolve_incident(incident_id: int, operator: str = "operator") -> dict:

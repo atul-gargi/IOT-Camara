@@ -1,0 +1,99 @@
+1
+00:00:01,000 --> 00:00:11,300
+This is Continuum — An Engine to turn Telstra network intelligence and Cisco Jasper evidence into explainable, governed, recovery decisions.
+
+2
+00:00:11,300 --> 00:00:17,800
+Meet Jack's truck — found here by its device ID.
+
+3
+00:00:17,800 --> 00:00:25,300
+Status at a glance: healthy, no open incidents.
+
+4
+00:00:25,800 --> 00:00:30,400
+Every simulation lives under Simulators — including Fleet Pulse.
+
+5
+00:00:30,900 --> 00:00:33,000
+Starting the journey now.
+
+6
+00:00:33,500 --> 00:00:51,000
+Melbourne to Sydney, medical supply in cold storage, tracked live.
+
+7
+00:00:51,000 --> 00:00:55,500
+First signal — an unplanned outage, nobody scheduled.
+
+8
+00:00:56,000 --> 00:00:59,900
+Here's the evidence — and the decision behind it.
+
+9
+00:01:00,400 --> 00:01:08,800
+The full API trace — every call, every response, fully logged.
+
+10
+00:01:09,300 --> 00:01:26,500
+Short enough to just ride out — ignored, not rerouted. A deliberate call, logged either way.
+
+11
+00:01:27,000 --> 00:01:30,000
+Second signal: a scheduled maintenance outage.
+
+12
+00:01:30,500 --> 00:01:38,700
+Approved — watch the route itself change to a real detour.
+
+13
+00:01:38,700 --> 00:01:43,000
+Third signal — connectivity drops, no outage nearby.
+
+14
+00:01:48,000 --> 00:01:58,400
+A diagnostic SMS ping, sent through Cisco, came back failed — evidence, not proof, so a human requests this.
+
+15
+00:01:58,600 --> 00:02:00,900
+Technician dispatch, requested.
+
+16
+00:02:01,400 --> 00:02:07,600
+And approved. A real-world cost, gated by a human.
+
+17
+00:02:08,000 --> 00:02:11,000
+Final signal — the route no longer matches.
+
+18
+00:02:11,500 --> 00:02:15,400
+Network location disagrees — and usage spikes too.
+
+19
+00:02:15,900 --> 00:02:26,300
+Same pattern as a real cargo-theft case — two vendors agreeing. But this truck carries medical supply.
+
+20
+00:02:26,700 --> 00:02:31,000
+So: don't suspend. Same evidence, a different answer.
+
+21
+00:02:35,600 --> 00:02:39,300
+Action Register — all decisions, in one place.
+
+22
+00:02:39,900 --> 00:02:44,000
+The Audit Log underneath it — all actions, timestamped.
+
+23
+00:02:44,500 --> 00:02:48,100
+Back to the Dashboard, one more time.
+
+24
+00:02:48,400 --> 00:02:53,400
+Same search, same device.
+
+25
+00:02:53,700 --> 00:02:60,000
+Device status updated - Thats's Continuum - An IoT incident commander.

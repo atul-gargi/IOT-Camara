@@ -15,3 +15,4 @@ TELSTRA_CLIENT_SECRET = os.getenv("TELSTRA_CLIENT_SECRET", "")
 
 DB_PATH = os.getenv("DB_PATH", "continuum.db")
 SCENARIOS_DIR = os.getenv("SCENARIOS_DIR", "scenarios")
+JOURNEYS_DIR = os.getenv("JOURNEYS_DIR", "journeys")

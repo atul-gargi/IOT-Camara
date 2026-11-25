@@ -1,6 +1,6 @@
 The underlying story is actually still intact and strong — it's just gotten buried. Here it is, stripped back to the point:
 
-**The problem (§1):** When a connected asset goes dark, nobody can quickly tell *why* — network outage, hardware fault, GPS spoofing/fraud, or usage-pattern theft — because the signals that would answer that live in two disconnected systems (Telstra network APIs, Cisco SIM management). Operators either ignore everything (miss real theft) or escalate everything (truck-roll on things that were just a known outage).
+**The problem:** When a connected asset goes dark, nobody can quickly tell *why* — network outage, hardware fault, GPS spoofing/fraud, or usage-pattern theft — because the signals that would answer that live in two disconnected systems (Telstra network APIs, Cisco SIM management). Operators either ignore everything (miss real theft) or escalate everything (truck-roll on things that were just a known outage).
 
 **The pitch:** Continuum fuses both signal families into one triage engine that doesn't just alert — it classifies with a confidence score and *takes the remediation action itself* (suppress, dispatch, suspend SIM, escalate), with a safety-gated kill-switch so it's trustworthy enough to actually automate.
 

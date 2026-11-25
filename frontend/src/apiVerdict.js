@@ -70,7 +70,12 @@ export function apiVerdict(call) {
   if (name.includes("Network Availability")) {
     const current = out.current || [];
     if (current.length === 0) {
-      return null; // no outage found -- doesn't itself establish a verdict either way
+      // "No outage found" DOES establish something: it rules out the network-side
+      // explanation, which is exactly why a device-fault/spoofing incident's own evidence
+      // trail used to go silent on O entirely (Scenario 3 had nothing here to explain why
+      // outage-caused lost) -- this isn't neutral, it's the finding that pushes the
+      // classification toward "look elsewhere for the cause".
+      return { verdict: "positive", reason: "current = [] — no network outage reported near this device right now, ruling out a network-side explanation for the disruption." };
     }
     const ev = current[0];
     if (ev.is_planned) {

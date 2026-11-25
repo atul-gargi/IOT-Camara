@@ -67,14 +67,11 @@ export default function ConfigurationPage() {
 
   return (
     <div>
-      <h2>Configuration — Decision Rubric</h2>
-
       <div className="incident-card" style={{ fontSize: 13, color: "#374151" }}>
-        <strong>Validation status (read this before trusting these numbers):</strong>
-        <p>{metadata.validation_status}</p>
+        <p style={{ margin: 0 }}>{metadata.validation_status}</p>
       </div>
 
-      <h3 style={{ marginTop: 24 }}>Signal glossary</h3>
+      <h3 style={{ marginTop: 24 }}>Signals</h3>
       <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
         {Object.entries(metadata.signals).map(([k, desc]) => (
           <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0" }}>
@@ -84,7 +81,7 @@ export default function ConfigurationPage() {
         ))}
       </div>
 
-      <h3>Per-hypothesis formulas & weights</h3>
+      <h3>Decision weights, by classification</h3>
       {Object.entries(metadata.formulas).map(([hyp, info]) => (
         <div className="incident-card" key={hyp}>
           <span className={`badge ${hyp}`}>{hyp}</span>
@@ -122,7 +119,7 @@ export default function ConfigurationPage() {
         </div>
       ))}
 
-      <h3>Action-safety corroboration thresholds (spec §15.1)</h3>
+      <h3>Corroboration thresholds</h3>
       <p style={{ fontSize: 12, color: "#6b7280" }}>{metadata.corroboration_note}</p>
       <div className="incident-card">
         {Object.entries(weights.corroboration_thresholds).map(([k, v]) => (

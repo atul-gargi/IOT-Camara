@@ -1,10 +1,17 @@
 """Geo-normalization module (spec §9 / §14.1).
 
-Converts the three location formats used across the APIs into a common
-representation and computes overlap/disagreement scores:
+Converts the location formats used across the APIs into a common
+representation and computes overlap scores:
   - Telstra CAMARA circle/polygon (Location Retrieval/Verification)
   - Telstra WKT MULTIPOLYGON (Network Availability affected_area)
-  - Cisco session/cell context (approximated as a point)
+
+All comparisons are area-overlap based (the same (R ∩ N) / N * 100 CAMARA
+matchRate formula everywhere), not raw point-distance -- a point-distance-based
+3-way comparison against a Cisco "session location" and device-reported GPS used
+to live here, removed because neither of those two inputs has any real API
+backing (Cisco Control Center's documented Get Session Details response has no
+location field at all; device-reported GPS had no ingestion path of its own) --
+see triage.py's score_spoof docstring.
 
 Uses a local equirectangular projection (meters per degree at the relevant
 latitude) rather than a full geodesic library -- sufficient accuracy for the
@@ -54,43 +61,14 @@ def outage_overlap_percent(device_geofence: dict, outage_affected_area_wkt: str 
     return 100.0 if suburb_match else 0.0
 
 
-def haversine_km(lat1, lon1, lat2, lon2) -> float:
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dphi = math.radians(lat2 - lat1)
-    dlambda = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
-
-
-def pairwise_disagreement_km_scaled(p1: tuple[float, float] | None, p2: tuple[float, float] | None,
-                                     threshold_km: float = 5.0) -> float | None:
-    """Scaled distance between exactly two points, same 0-100 scale as
-    three_way_disagreement. Used for corroboration source C (§15.1), which
-    needs a Cisco-session-vs-device-GPS distance that is NOT the same
-    figure as the 3-way `D` used in the location-spoofed score formula --
-    see triage.py's corroboration_count docstring for why conflating them
-    was a bug (Opus review finding C1)."""
-    if p1 is None or p2 is None:
-        return None
-    d = haversine_km(p1[0], p1[1], p2[0], p2[1])
-    return max(0.0, min(100.0, (d / threshold_km) * 100.0))
-
-
-def three_way_disagreement(points: list[tuple[float, float] | None],
-                            threshold_km: float = 5.0) -> float:
-    """`D` in §14.1: 0 = all sources agree, 100 = max pairwise distance >= threshold_km.
-
-    `points` is a list of (lat, lon) tuples from each available source
-    (Telstra network location, Cisco session location, device-reported GPS);
-    entries that are None (signal unavailable) are skipped.
-    """
-    pts = [p for p in points if p is not None]
-    if len(pts) < 2:
-        return 0.0
-    max_dist = 0.0
-    for i in range(len(pts)):
-        for j in range(i + 1, len(pts)):
-            d = haversine_km(pts[i][0], pts[i][1], pts[j][0], pts[j][1])
-            max_dist = max(max_dist, d)
-    return max(0.0, min(100.0, (max_dist / threshold_km) * 100.0))
+def area_overlap_percent(area_a: dict, area_b: dict) -> float:
+    """Overlap between two {lat, lon, radius_m} circular readings -- e.g. a device's newly
+    retrieved position vs. its last-known one -- using the same (R ∩ N) / N * 100 matchRate
+    formula as everywhere else in this module, rather than comparing raw center distance.
+    `area_b` is the reference/denominator (N): "what fraction of the reference area does the
+    new reading still cover". This correctly treats a reading that simply got MORE precise
+    (smaller radius, same true position) as still overlapping, instead of registering as
+    "moved" purely because the circle shrank."""
+    poly_a = circle_to_polygon(area_a["lat"], area_a["lon"], area_a["radius_m"])
+    poly_b = circle_to_polygon(area_b["lat"], area_b["lon"], area_b["radius_m"])
+    return matchrate_overlap_percent(poly_a, poly_b)

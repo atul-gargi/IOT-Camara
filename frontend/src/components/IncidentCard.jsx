@@ -1,21 +1,57 @@
 import { api } from "../api.js";
 import { apiVerdict, VERDICT_LABEL } from "../apiVerdict.js";
 import { scenarioLabel } from "../scenarioMeta.js";
+import { ACTION_VERB, REJECT_VERB } from "../priority.js";
 import LocationOverlapDiagram from "./LocationOverlapDiagram.jsx";
 import OutageOverlapDiagram from "./OutageOverlapDiagram.jsx";
-import LocationDisagreementDiagram from "./LocationDisagreementDiagram.jsx";
+import DeviceLinks from "./DeviceLinks.jsx";
 
 const ACTION_LABEL = {
   suppress: "Suppressed (no ticket)",
-  dispatch_technician: "Technician dispatched",
-  suspend_sim: "SIM suspended",
+  dispatch_technician: "Technician dispatch",
+  // Was "SIM suspended" -- read as a done deed even while the pill next to it said
+  // "rejected" (fix 2026-11-23: a "don't suspend" decision, e.g. a safety-critical asset
+  // where cutting connectivity is its own risk, looked self-contradictory: "SIM suspended
+  // [rejected]"). A neutral noun for the action TYPE reads correctly either way it settles.
+  suspend_sim: "SIM suspension",
   hold_for_review: "Held for human review",
   contingency_escalation: "Escalated (contingency actions)",
 };
 
-export default function IncidentCard({ incident, onChanged, compact }) {
+const SUB_REASON_LABEL = {
+  possible_asset_movement: "Possible explanation: legitimate asset movement (mobile asset) — not necessarily tampering",
+  possible_tampering: "Possible explanation: tampering/SIM-asset separation — but corroborating, not proven",
+  unexpected_location: "Possible explanation: unexpected location — could be a stale expected-location registry, not necessarily tampering",
+  usage_pattern_anomaly_location_consistent: "Usage pattern anomaly, with location sources agreeing — not a location/identity mismatch",
+};
+
+// Maps a weight key to the raw signal it's derived from, and whether the formula uses
+// the signal directly or inverted (100 - signal) -- e.g. device-fault's `O_inv` weight
+// applies to `100 - O`, not `O` itself. Needed to show the actual value a weight was
+// multiplied by, not just the weight number on its own.
+const WEIGHT_KEY_SIGNAL = {
+  O: { signal: "O", inverted: false },
+  TimeMatch: { signal: "TimeMatch", inverted: false },
+  U_inv: { signal: "U", inverted: true },
+  V: { signal: "V", inverted: false },
+  U: { signal: "U", inverted: false },
+  P: { signal: "P", inverted: false },
+  O_inv: { signal: "O", inverted: true },
+  S: { signal: "S", inverted: false },
+  V_inv: { signal: "V", inverted: true },
+};
+
+const SOURCE_LABEL = {
+  "live-sandbox": "LIVE SANDBOX",
+  simulated: "SIMULATED FALLBACK",
+  "scenario-override": "SCENARIO OVERRIDE",
+  "cisco-contract-simulation": "CCC CONTRACT SIMULATION",
+};
+
+export default function IncidentCard({ incident, onChanged, compact, highlighted, readOnly, onViewMap, onViewActionRegister, onViewDeviceRegistry }) {
   const signals = incident.evidence?.signals || {};
   const scores = incident.evidence?.scores || {};
+  const subReason = incident.evidence?.sub_reason;
   const weightsUsed = incident.evidence?.weights_used;
   const apiCalls = incident.evidence?.api_calls || [];
 
@@ -52,17 +88,27 @@ export default function IncidentCard({ incident, onChanged, compact }) {
   );
 
   return (
-    <div className="incident-card">
+    <div
+      id={`incident-${incident.id}`}
+      className="incident-card"
+      style={highlighted ? { outline: "3px solid var(--accent)", outlineOffset: 2 } : undefined}
+    >
       <div style={{ fontWeight: 700, marginBottom: 4 }}>{title}</div>
       <div>
         <span className={`badge ${incident.classification}`}>{incident.classification}</span>
         <span className={`status-pill ${incident.status}`}>{incident.status}</span>
         <span style={{ marginLeft: 8, color: "#6b7280", fontSize: 12 }}>
+          {incident.device_iccid ? `Device ID: ${incident.device_iccid} · ` : ""}
           confidence {incident.confidence_score?.toFixed(1)}% · corroboration {incident.corroboration_count}
           {incident.planned ? " · planned" : " · unplanned"}
           {executedAt ? ` · run at ${executedAt}` : ""}
         </span>
       </div>
+      {(onViewMap || onViewActionRegister || onViewDeviceRegistry) && (
+        <div style={{ marginTop: 4 }}>
+          <DeviceLinks incident={incident} onViewMap={onViewMap} onViewActionRegister={onViewActionRegister} onViewDeviceRegistry={onViewDeviceRegistry} />
+        </div>
+      )}
 
       {stageLabel("①", "Signal — what was observed")}
       {signalFacts.length > 0 ? (
@@ -81,8 +127,14 @@ export default function IncidentCard({ incident, onChanged, compact }) {
       <p style={{ margin: 0, fontSize: 13 }}>
         Classified as <strong className={`badge ${incident.classification}`} style={{ display: "inline" }}>{incident.classification}</strong>{" "}
         with <strong>{incident.confidence_score?.toFixed(1)}%</strong> confidence, corroborated by{" "}
-        <strong>{incident.corroboration_count}</strong> independent signal source{incident.corroboration_count === 1 ? "" : "s"}.
+        <strong>{incident.corroboration_count}</strong> cross-domain signal source{incident.corroboration_count === 1 ? "" : "s"}
+        {" "}(Telstra + Cisco evidence agreeing — not a statistical-independence guarantee).
       </p>
+      {subReason && SUB_REASON_LABEL[subReason] && (
+        <p style={{ margin: "4px 0 0", fontSize: 12, color: "#6b7280", fontStyle: "italic" }}>
+          {SUB_REASON_LABEL[subReason]}
+        </p>
+      )}
       {Object.keys(scores).length > 0 && (
         <details style={{ fontSize: 12, marginTop: 4 }}>
           <summary style={{ cursor: "pointer", color: "#6b7280" }}>How this score was computed</summary>
@@ -98,24 +150,38 @@ export default function IncidentCard({ incident, onChanged, compact }) {
             <div style={{ fontSize: 12, color: "#6b7280", margin: "6px 0" }}>
               hypothesis scores: {Object.entries(scores).map(([k, v]) => `${k}=${v.toFixed(1)}`).join("  ·  ")}
             </div>
-            {weightsUsed && (
+            {/* Only the signals + weights behind the WINNING classification -- the full
+                weights/thresholds/corroboration-thresholds config used is already captured
+                verbatim in this incident's audit trail (FR-14), so repeating it here would
+                just duplicate that record instead of explaining this one decision. */}
+            {weightsUsed?.[incident.classification] && (
               <div style={{ fontSize: 12 }}>
-                {Object.entries(weightsUsed)
-                  .filter(([k]) => k !== "thresholds" && k !== "corroboration_thresholds")
-                  .map(([hyp, w]) => (
-                    <div key={hyp} style={{ marginBottom: 4 }}>
-                      <strong>{hyp}:</strong>{" "}
-                      {Object.entries(w).map(([k, v]) => `${k}=${v}`).join(", ")}
-                    </div>
-                  ))}
-                <div>
-                  <strong>thresholds:</strong>{" "}
-                  {Object.entries(weightsUsed.thresholds || {}).map(([k, v]) => `${k}=${v}`).join(", ")}
-                </div>
-                <div>
-                  <strong>corroboration thresholds:</strong>{" "}
-                  {Object.entries(weightsUsed.corroboration_thresholds || {}).map(([k, v]) => `${k}=${v}`).join(", ")}
-                </div>
+                <strong>Why {incident.classification} scored {incident.confidence_score?.toFixed(1)}:</strong>
+                <table style={{ marginTop: 4, borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ color: "#6b7280" }}>
+                      <th style={{ textAlign: "left", paddingRight: 10 }}>signal</th>
+                      <th style={{ textAlign: "right", paddingRight: 10 }}>value used</th>
+                      <th style={{ textAlign: "right", paddingRight: 10 }}>weight</th>
+                      <th style={{ textAlign: "right" }}>contribution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(weightsUsed[incident.classification]).map(([weightKey, weight]) => {
+                      const map = WEIGHT_KEY_SIGNAL[weightKey];
+                      const raw = map ? signals[map.signal] : null;
+                      const used = raw == null ? null : (map.inverted ? 100 - raw : raw);
+                      return (
+                        <tr key={weightKey}>
+                          <td>{weightKey}{map?.inverted ? ` (100−${map.signal})` : ""}</td>
+                          <td style={{ textAlign: "right" }}>{used == null ? "—" : used.toFixed(1)}</td>
+                          <td style={{ textAlign: "right" }}>{weight}</td>
+                          <td style={{ textAlign: "right" }}>{used == null ? "—" : (used * weight).toFixed(1)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -136,19 +202,43 @@ export default function IncidentCard({ incident, onChanged, compact }) {
         <div className="action-row" key={a.id}>
           <span>{ACTION_LABEL[a.action_type] || a.action_type}</span>
           <span className={`status-pill ${a.status}`}>{a.status}</span>
-          {a.status === "pending-approval" && (
+          {!readOnly && a.status === "pending-approval" && (
             <>
-              <button className="btn" onClick={() => act(api.approveAction, a.id)}>Approve</button>
-              <button className="btn" onClick={() => act(api.rejectAction, a.id)}>Reject</button>
+              <button className="btn" onClick={() => act(api.approveAction, a.id)}>
+                {ACTION_VERB[a.action_type] || "Approve"}
+              </button>
+              <button className="btn" onClick={() => act(api.rejectAction, a.id)}>
+                {REJECT_VERB[a.action_type] || "Reject"}
+              </button>
             </>
           )}
-          {a.status === "executed" && a.action_type === "suspend_sim" && (
+          {!readOnly && a.status === "executed" && a.action_type === "suspend_sim" && (
             <button className="btn" onClick={() => act(api.overrideAction, a.id)}>Override (reactivate)</button>
           )}
         </div>
       ))}
 
-      {incident.status !== "resolved" && (
+      {/* "held for review" on its own has no further decision point -- it auto-executed
+          with no gate (correct for anomalous-usage, but a real gap when the underlying
+          cause might actually be a fault: user feedback 2026-11-20, "when vehicle has
+          faulted, it should wait for human decision to send technician"). Shown only when
+          a ping was actually attempted (signals.P != null) and no dispatch_technician
+          action exists yet -- otherwise this button would show on every unrelated
+          insufficient-evidence/anomalous-usage incident. */}
+      {!readOnly && incident.classification === "insufficient-evidence" &&
+        signals.P != null &&
+        !incident.actions?.some((a) => a.action_type === "dispatch_technician") && (
+          <div style={{ marginTop: 8 }}>
+            <button
+              className="btn"
+              onClick={() => act((id, operator) => api.requestTechnicianDispatch(id, operator), incident.id)}
+            >
+              Request technician dispatch
+            </button>
+          </div>
+        )}
+
+      {!readOnly && incident.status !== "resolved" && (
         <div style={{ marginTop: 8 }}>
           <button
             className="btn"
@@ -185,8 +275,23 @@ export default function IncidentCard({ incident, onChanged, compact }) {
                     borderLeft: `3px solid ${borderColor}`,
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <strong>{c.api}</strong>
+                    {c.source && (
+                      <span
+                        title="How this data was obtained (Copilot review 2026-11-19, finding #3) — never implied by the raw output above, which mirrors only the real documented response shape"
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background: "#e5e7eb",
+                          color: "#374151",
+                        }}
+                      >
+                        {SOURCE_LABEL[c.source] || c.source.toUpperCase()}
+                      </span>
+                    )}
                     {verdict && (
                       <span
                         style={{
@@ -206,14 +311,23 @@ export default function IncidentCard({ incident, onChanged, compact }) {
                     <div style={{ marginTop: 4, color: chipColor, fontStyle: "italic" }}>{result.reason}</div>
                   )}
                   <div style={{ marginTop: 4 }}>
-                    <em>input:</em>{" "}
-                    <span style={{ fontFamily: "monospace" }}>{JSON.stringify(c.input)}</span>
+                    <em>input:</em>
+                    <pre style={{
+                      margin: "2px 0 0", fontFamily: "monospace", fontSize: 11.5, whiteSpace: "pre-wrap",
+                      wordBreak: "break-word", background: "#eef0f3", borderRadius: 4, padding: "6px 8px",
+                    }}>
+                      {JSON.stringify(c.input, null, 2)}
+                    </pre>
                   </div>
-                  <div style={{ marginTop: 2 }}>
-                    <em>output:</em>{" "}
-                    <span style={{ fontFamily: "monospace", color: chipColor !== "var(--grey)" ? chipColor : undefined }}>
-                      {JSON.stringify(c.output)}
-                    </span>
+                  <div style={{ marginTop: 4 }}>
+                    <em>output:</em>
+                    <pre style={{
+                      margin: "2px 0 0", fontFamily: "monospace", fontSize: 11.5, whiteSpace: "pre-wrap",
+                      wordBreak: "break-word", background: "#eef0f3", borderRadius: 4, padding: "6px 8px",
+                      color: chipColor !== "var(--grey)" ? chipColor : undefined,
+                    }}>
+                      {JSON.stringify(c.output, null, 2)}
+                    </pre>
                   </div>
                   {c.api?.includes("Location Verification") && c.output?.verificationResult && (
                     <LocationOverlapDiagram
@@ -224,9 +338,6 @@ export default function IncidentCard({ incident, onChanged, compact }) {
                   )}
                   {c.api?.includes("Network Availability") && c.derived && (
                     <OutageOverlapDiagram derived={c.derived} />
-                  )}
-                  {(c.api?.startsWith("Cisco Get Session Details") || c.api?.startsWith("Telstra Location Retrieval")) && c.derived && (
-                    <LocationDisagreementDiagram derived={c.derived} />
                   )}
                 </div>
               );

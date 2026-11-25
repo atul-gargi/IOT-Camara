@@ -1,18 +1,37 @@
 import json
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
+from app import action_executor
 from app.db import Incident, get_session
 from app.scenario_player import resolve_incident as resolve_incident_fn
+from app.tenant_scope import current_tenant, current_owner, tenant_device_iccids, incident_visible_to_tenant, incident_visible_to_owner
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
-def _serialize(i: Incident) -> dict:
+class OperatorRequest(BaseModel):
+    operator: str
+
+
+def serialize_incident(i: Incident) -> dict:
     return {
         "id": i.id,
         "device_iccid": i.device_iccid,
         "asset_name": i.device.asset_name if i.device else None,
+        # Fleet-filtering fields (2026-11-21) -- sourced from the device so the frontend
+        # can filter the incident list by industry/vendor/customer without a second
+        # device lookup per row. None for a group/parent incident (no single device).
+        "customer_id": i.device.customer_id if i.device else None,
+        "industry": i.device.industry if i.device else None,
+        "vendor": i.device.vendor if i.device else None,
+        "asset_type": i.device.asset_type if i.device else None,
+        # Needed by the frontend's priority-weighting matrix (2026-11-21) -- a pending
+        # suspend_sim on a safety-critical asset should outrank one on a standard asset,
+        # which the frontend can't do without this field (it was captured on Device and
+        # shown as context in IncidentCard, but never actually sent on the incident itself).
+        "criticality_tier": i.device.criticality_tier if i.device else None,
         "group_incident_id": i.group_incident_id,
         "scenario": i.scenario,
         "classification": i.classification,
@@ -40,30 +59,95 @@ def _serialize(i: Incident) -> dict:
 
 
 @router.get("")
-def list_incidents():
+def list_incidents(tenant: str | None = Depends(current_tenant), owner: str | None = Depends(current_owner)):
     session = get_session()
     try:
         incidents = session.query(Incident).order_by(Incident.created_at.desc()).all()
-        return {"incidents": [_serialize(i) for i in incidents]}
+        if owner is not None:
+            # Simpler than the tenant filter below: `owner` is stamped directly on every
+            # incident (including a correlated parent) at creation, so no device-join
+            # workaround is needed the way tenant/customer_id requires.
+            incidents = [i for i in incidents if i.owner == owner]
+        tenant_iccids = tenant_device_iccids(session, tenant)
+        if tenant_iccids is not None:
+            # A device-level incident is visible if it's this tenant's own device. A
+            # group/parent incident (device_iccid is None -- e.g. a correlated mass
+            # outage, scenario_player.py §14.4) is visible if ANY of its member incidents
+            # belongs to this tenant -- simplification for the demo: the member list shown
+            # inside it isn't itself redacted down to just this tenant's members, so a
+            # tenant can see *that* other customers were also affected by the same outage,
+            # just not act on those other incidents (every action endpoint is unscoped by
+            # tenant today, which is a real gap -- see backlog entry).
+            member_parent_ids = {
+                i.group_incident_id for i in incidents
+                if i.group_incident_id is not None and i.device_iccid in tenant_iccids
+            }
+            incidents = [
+                i for i in incidents
+                if (i.device_iccid in tenant_iccids)
+                or (i.device_iccid is None and i.id in member_parent_ids)
+            ]
+        return {"incidents": [serialize_incident(i) for i in incidents]}
     finally:
         session.close()
 
 
 @router.get("/{incident_id}")
-def get_incident(incident_id: int):
+def get_incident(incident_id: int, tenant: str | None = Depends(current_tenant), owner: str | None = Depends(current_owner)):
     session = get_session()
     try:
         incident = session.get(Incident, incident_id)
         if incident is None:
             raise HTTPException(status_code=404, detail="incident not found")
-        return _serialize(incident)
+        # 2026-11-25 fix: this was the one incident-reading endpoint with no tenant check
+        # at all -- a tenant login's own list is scoped (see list_incidents above), but
+        # anyone could still fetch any OTHER tenant's incident directly by id. 404 (not
+        # 403) so this doesn't even confirm the id exists to someone it isn't theirs.
+        # Owner check (2026-11-25) is the same idea for a self-serve dNNN login, which has
+        # no tenant restriction at all (full device visibility) but must still only reach
+        # its OWN incidents.
+        if not incident_visible_to_tenant(session, incident, tenant) or not incident_visible_to_owner(incident, owner):
+            raise HTTPException(status_code=404, detail="incident not found")
+        return serialize_incident(incident)
     finally:
         session.close()
 
 
 @router.post("/{incident_id}/resolve")
-def resolve_incident(incident_id: int):
+def resolve_incident(incident_id: int, tenant: str | None = Depends(current_tenant), owner: str | None = Depends(current_owner)):
+    session = get_session()
+    try:
+        incident = session.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+        if not incident_visible_to_tenant(session, incident, tenant) or not incident_visible_to_owner(incident, owner):
+            raise HTTPException(status_code=404, detail="incident not found")
+    finally:
+        session.close()
     try:
         return resolve_incident_fn(incident_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/{incident_id}/request-technician-dispatch")
+def request_technician_dispatch(incident_id: int, body: OperatorRequest, tenant: str | None = Depends(current_tenant), owner: str | None = Depends(current_owner)):
+    """Manual escalation path for a held-for-review incident -- see
+    action_executor.request_technician_dispatch's docstring."""
+    session = get_session()
+    try:
+        incident = session.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+        # 2026-11-25 fix: an action endpoint that performs a real state change (raises a
+        # dispatch request) must check tenant/owner ownership itself -- it can't rely on the
+        # frontend only ever showing this button for incidents the caller can already see,
+        # since nothing stopped a crafted request straight to the API otherwise.
+        if not incident_visible_to_tenant(session, incident, tenant) or not incident_visible_to_owner(incident, owner):
+            raise HTTPException(status_code=404, detail="incident not found")
+        a = action_executor.request_technician_dispatch(session, incident_id, body.operator)
+        return {"id": a.id, "status": a.status}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        session.close()

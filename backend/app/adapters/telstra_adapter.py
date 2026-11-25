@@ -7,10 +7,15 @@ response (shaped to the local OAS file) on any failure -- the triage
 engine never knows which path served the data.
 
 Location Retrieval / Location Verification / Loss of Connectivity: these
-are documented as closed-beta with fixed sample sandbox data, so they use
-a scenario-override adapter that returns the real response *shape* with
-narrative-driving field values substituted per the active scenario config
-(spec §6, §8).
+are documented as closed-beta with fixed sample sandbox data regardless of
+input, so no live call is attempted for them at all (a live call to a
+closed-beta endpoint that ignores its input would prove nothing and could
+only silently fail) -- they are pure scenario-override functions, built to
+return the real response *shape* with narrative-driving field values
+substituted per the active scenario config (spec §6, §8). An earlier
+version of this docstring claimed a live call was "attempted for contract
+proof" here; that wasn't true of the code and has been corrected (Copilot
+review 2026-11-19).
 """
 import datetime
 import uuid
@@ -49,7 +54,8 @@ def _get_token() -> str | None:
 
 def get_network_availability(suburb: str, state: str, postcode: str,
                               sim_planned: bool, sim_current: bool,
-                              sim_affected_area_wkt: str | None) -> dict:
+                              sim_affected_area_wkt: str | None,
+                              sim_duration_minutes: int | None = None) -> dict:
     """Returns the Network Availability response shape. Live call attempted
     first when enabled; simulated fallback otherwise (spec §6)."""
     if USE_LIVE_TELSTRA:
@@ -87,7 +93,11 @@ def get_network_availability(suburb: str, state: str, postcode: str,
         "end_timestamp": (now + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S Australia/Melbourne")
         if sim_planned else None,
         "root_cause": "Planned Maintenance" if sim_planned else "Telstra Network (Hardware/Software/Config)",
-        "duration": 3600 if sim_planned else None,
+        # ETR (Expected Time to Restore), in seconds. A real unplanned event may or may not
+        # carry one -- `sim_duration_minutes` lets a scenario/journey simulate "Telstra has
+        # an estimate for this one" without hardcoding it to always-None for every unplanned
+        # outage (2026-11-21, Live Journey's unplanned-outage reroute-or-ignore decision).
+        "duration": sim_duration_minutes * 60 if sim_duration_minutes is not None else (3600 if sim_planned else None),
         "description": "Planned Maintenance." if sim_planned else "Unplanned network disruption.",
         "is_planned": sim_planned,
         "technology": "5G",
@@ -114,6 +124,7 @@ def verify_location(msisdn: str, lat: float, lon: float, radius_m: float,
     body = {
         "verificationResult": sim_result,
         "lastLocationTime": sim_last_location_time or datetime.datetime.utcnow().isoformat() + "Z",
+        "_source": "scenario-override",
     }
     if sim_result == "PARTIAL" and sim_match_rate is not None:
         body["matchRate"] = sim_match_rate
@@ -130,6 +141,7 @@ def retrieve_location(msisdn: str, sim_lat: float, sim_lon: float, sim_radius_m:
             "radius": sim_radius_m,
         },
         "lastLocationTime": sim_last_location_time or datetime.datetime.utcnow().isoformat() + "Z",
+        "_source": "scenario-override",
     }
 
 
@@ -139,4 +151,5 @@ def loss_of_connectivity_event(msisdn: str, event_time: str | None = None) -> di
         "msisdn": msisdn,
         "eventType": "CONNECTIVITY_LOST",
         "eventTime": event_time or datetime.datetime.utcnow().isoformat() + "Z",
+        "_source": "scenario-override",
     }

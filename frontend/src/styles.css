@@ -71,7 +71,8 @@ body {
 .main {
   flex: 1;
   padding: 28px 36px;
-  max-width: 1100px;
+  width: 100%;
+  min-width: 0;
 }
 
 .main h2 { margin-top: 0; }
@@ -80,6 +81,37 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+/* Map-plus-side-panel layout (2026-11-24, "use full wide screen ... let map view be
+   larger"): the map takes the wider share of the available width, the stats/events
+   column takes the rest, instead of a fixed-width centered column leaving the right side
+   of the screen empty. Stacks vertically below `--split-stack-at` so it still works on a
+   narrow window. */
+.split-layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.split-main { flex: 2 1 520px; min-width: 0; }
+.split-side { flex: 1 1 320px; min-width: 280px; }
+
+.stat-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Dashboard's stat tiles, full width across the top under the filter bar (2026-11-25:
+   "Move the stats from right of Dashboard page to top ... Organize it better to use the
+   space") -- a responsive grid rather than a fixed count-per-row, so the 7 tiles wrap
+   cleanly at any window width instead of a narrow single column down the side. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
   margin-bottom: 20px;
 }
 
@@ -132,9 +164,11 @@ body {
 
 .badge.outage-caused { background: var(--grey-bg); color: var(--grey); }
 .badge.device-fault { background: var(--amber-bg); color: var(--amber); }
-.badge.location-spoofed { background: var(--red-bg); color: var(--red); }
+.badge.location-identity-inconsistency { background: var(--red-bg); color: var(--red); }
 .badge.anomalous-usage { background: var(--amber-bg); color: var(--amber); }
 .badge.insufficient-evidence { background: var(--amber-bg); color: var(--amber); }
+.badge.outage-transit-amber { background: var(--amber-bg); color: var(--amber); }
+.badge.outage-transit-red { background: var(--red-bg); color: var(--red); }
 
 .status-pill {
   display: inline-block;
@@ -166,3 +200,41 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--bor
 th { color: var(--text-muted); font-weight: 600; }
 
 .tier-safety-critical { color: var(--red); font-weight: 600; }
+
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+}
+.login-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px 36px;
+  width: 360px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+}
+.login-card .brand img { width: 100%; max-width: 200px; margin-bottom: 18px; }
+.login-card label { display: block; font-size: 13px; color: var(--text-muted); margin: 12px 0 4px; }
+.login-card input {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.login-card .btn.primary { width: 100%; margin-top: 18px; padding: 10px; font-size: 14px; }
+.login-hint {
+  margin-top: 18px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.login-hint strong { color: var(--text); }
+.login-error { color: var(--red); font-size: 13px; margin-top: 10px; }

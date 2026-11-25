@@ -15,14 +15,16 @@ from app.db import Device, Incident, get_session
 router = APIRouter(prefix="/api/device-continuity-risk", tags=["device-continuity-risk"])
 
 # classification -> an external-facing cause label. Deliberately NOT named "SPOOFING" or
-# "THEFT" for location-spoofed -- this endpoint is reused across verticals (see
-# Continuum_Requirements_Architecture.md §16.8/§16.9), and a home-medical-device deployment
-# would read "location mismatch" as "did the patient move/evacuate", not "is this fraud".
-# The raw `classification` field is still included below for anyone who needs the original.
+# "THEFT" for location-identity-inconsistency -- this endpoint is reused across verticals,
+# and a home-medical-device deployment would read "location mismatch" as "did the patient
+# move/evacuate", not "is this
+# fraud" -- the same caution the classification's own rename (Copilot review 2026-11-19,
+# finding #1) was about. The raw `classification` field is still included below for anyone
+# who needs the original.
 LIKELY_CAUSE = {
     "outage-caused": "AREA_NETWORK_INTERRUPTION",
     "device-fault": "DEVICE_OR_POWER_FAILURE",
-    "location-spoofed": "LOCATION_MISMATCH_OR_UNAUTHORIZED_MOVEMENT",
+    "location-identity-inconsistency": "LOCATION_MISMATCH_OR_UNAUTHORIZED_MOVEMENT",
     "anomalous-usage": "SIM_OR_USAGE_ANOMALY",
     "insufficient-evidence": "UNRESOLVED_INSUFFICIENT_EVIDENCE",
 }
@@ -53,7 +55,7 @@ def _risk_level(incident: Incident | None) -> str:
         return "LOW"
     if incident.status == "pending-approval":
         return "HIGH"  # flagged, awaiting a human -- never leave this looking "fine"
-    if incident.classification == "location-spoofed":
+    if incident.classification == "location-identity-inconsistency":
         return "CRITICAL"
     if incident.classification == "device-fault":
         return "HIGH"
@@ -105,7 +107,7 @@ def get_device_continuity_risk(device_id: str):
         signals = (effective.evidence() or {}).get("signals", {})
         # V: Location Verification mismatch, 0 (TRUE/verified) - 100 (FALSE). O: outage
         # overlap, 0 (no outage here) - 100 (fully inside the outage area). Both already
-        # computed by the triage engine -- see Continuum_Requirements_Architecture.md §14.1.
+        # computed by the triage engine (see triage.py).
         location_verified = _bool_or_none(signals.get("V"), 50.0, below_is_true=True)
         network_available = _bool_or_none(signals.get("O"), 50.0, below_is_true=True)
 

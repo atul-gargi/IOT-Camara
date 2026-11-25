@@ -9,7 +9,10 @@ const CX1 = 55;
 
 function offsetForPercent(percent) {
   const pct = percent == null ? 0 : Math.max(0, Math.min(100, percent));
-  const maxOffset = R1 + R2 - 4; // minus a sliver so 0% still shows a touch, not a gap
+  // Offset must EXCEED R1+R2 at 0% so a FALSE/no-overlap verdict draws a real gap --
+  // a prior version undershot this ("minus a sliver so 0% still shows a touch"), which
+  // drew the two circles touching/overlapping even for "does not overlap at all" (FALSE).
+  const maxOffset = R1 + R2 + 8;
   return maxOffset * (1 - pct / 100);
 }
 
