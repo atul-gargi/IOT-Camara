@@ -1,6 +1,6 @@
 {
   "name": "scenario_2_port_botany_spoofing",
-  "description": "Port Botany NSW 2036 - truck app claims it's inside the depot; Telstra Location Verification returns FALSE against the registered geofence; Telstra's own network-measured location also disagrees with the app's self-reported GPS; Cisco usage shows a data spike plus a roaming change. All three available inputs point the same way. Expected: location-identity-inconsistency (~90%+ confidence) -- evidence of a mismatch, not a proven spoofing/theft verdict -- SIM suspension recommended, held for human approval.",
+  "description": "Port Botany NSW 2036 - truck app claims it's inside the depot; Telstra Location Verification returns FALSE against the registered geofence; Telstra's own network-measured location also disagrees with the app's self-reported GPS; Cisco usage shows a data spike plus a roaming change, almost entirely concentrated in a zone the truck isn't registered to operate in. All four available inputs point the same way. Expected: location-identity-inconsistency (~90%+ confidence) -- evidence of a mismatch, not a proven spoofing/theft verdict -- SIM suspension recommended, held for human approval.",
   "events": [
     {
       "device_iccid": "ICCID-PBY-0002",
@@ -15,7 +15,10 @@
       "location_retrieval": { "lat": -33.9230, "lon": 151.1700, "radius_m": 200 },
       "device_gps": { "lat": -33.9730, "lon": 151.2270, "accuracy_m": 50 },
       "session": { "ip": "10.10.2.1" },
-      "usage": { "usage_mb": 900, "baseline_mb": 100, "zero_usage": false, "roaming_change": true }
+      "usage": {
+        "usage_mb": 900, "baseline_mb": 100, "zero_usage": false, "roaming_change": true,
+        "zone_check": { "zone": "Unregistered-Metro-Zone", "zone_usage_mb": 850, "expected_zone": false }
+      }
     }
   ]
 }

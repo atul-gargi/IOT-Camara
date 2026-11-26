@@ -28,6 +28,33 @@ npm run dev
 ```
 Open http://localhost:5173 — Vite proxies `/api` to the backend on port 8000.
 
+## Run without Node/npm on the target machine (no Docker either)
+
+For a PC that has Python but not Node.js, and where Docker Desktop isn't allowed: build the
+frontend once on **any** machine that does have Node, then copy the plain static output
+over — the target machine only needs Python (already required for the backend) to serve it.
+
+1. On a machine with Node/npm, build with the backend's full origin baked in (since there's
+   no dev-server proxy and no nginx on the target machine to rewrite `/api` for it):
+   ```bash
+   cd frontend
+   VITE_API_BASE=http://localhost:8000/api npm run build   # bash; on PowerShell: $env:VITE_API_BASE="http://localhost:8000/api"; npm run build
+   ```
+   This produces `frontend/dist/` — plain HTML/CSS/JS, no Node required to serve it.
+2. Copy `backend/` and `frontend/dist/` to the target PC (not `frontend/src/` or
+   `node_modules/` — not needed to just run it).
+3. On the target PC, start the backend as in "Run locally" above (`uvicorn app.main:app
+   --port 8000`), then serve the static build with anything, e.g. Python's own server —
+   no npm, no separate web server install needed:
+   ```bash
+   cd frontend/dist
+   python -m http.server 5173
+   ```
+4. Open http://localhost:5173. `VITE_API_BASE` makes every API call go straight to
+   `http://localhost:8000/api`, which works because CORS is wildcard (see the security note
+   below) — if the backend runs on a different host/port on the target machine, rebuild with
+   that address instead.
+
 ## Run with Docker Compose
 
 ```bash
@@ -42,7 +69,7 @@ Copy `.env.example` to `.env` to set `USE_LIVE_TELSTRA`, `AUTO_REMEDIATION_ENABL
 ## What's implemented
 
 - **Telstra adapter** (`backend/app/adapters/telstra_adapter.py`): live-call attempt for Network Availability when `USE_LIVE_TELSTRA=true`, with a scenario-override layer for Location Retrieval/Verification/Loss-of-Connectivity (closed-beta, fixed sandbox data).
-- **Cisco adapter** (`backend/app/adapters/cisco_adapter.py`): fully simulated to the documented REST contract (no sandbox access).
+- **Cisco adapter** (`backend/app/adapters/cisco_adapter.py`): fully simulated to the documented REST contract (no sandbox access). All 6 documented functions are now actually wired into the engine (2026-11-26): `get_device_usage_by_zone` feeds a new `Z` signal (zone-usage concentration, corroborating `location-identity-inconsistency`) and `get_device_audit_history` is queried back after every `edit_device_details` state change to independently confirm it (§15.6's two-audit-layer distinction) — previously both were defined but never called.
 - **Device Registry** (`backend/app/db.py`, `seed_data.py`): ICCID ↔ MSISDN ↔ session IP ↔ asset metadata ↔ geofence.
 - **Geo-normalization** (`backend/app/geo.py`): circle/polygon/WKT → common representation, matchRate overlap formula, 3-way location disagreement.
 - **Triage/scoring engine** (`backend/app/triage.py`): per-hypothesis weighted formulas, signal-completeness gating, severity precedence for conflicts, event correlation for mass-outage grouping.
@@ -58,7 +85,7 @@ Copy `.env.example` to `.env` to set `USE_LIVE_TELSTRA`, `AUTO_REMEDIATION_ENABL
 
 ## Verified
 
-`backend/run_self_test.py` runs all 8 scenarios end-to-end through the real pipeline (adapters → geo → triage → action executor) and asserts per-device-ICCID classification, corroboration count, and action type/status — plus a dedicated idempotency re-run check (re-running Scenario 2 confirms the second suspend attempt is correctly caught as `duplicate_suppressed`, not re-executed) and a Fleet Pulse journey smoke test (start → predictive amber/red legs → reroute approval → both reactive legs → final classification/action per leg). Current actual confidence scores: Scenario 1 = 99.5, Scenario 2 = 100.0 (corroboration 3), Scenario 3 = 100.0, Scenario 4 = 100.0 (per-site and parent), Scenario 5 = 92.4 vs. 90.1 (precedence beats raw score; same classification auto-suspends on a standard asset but is held `pending-approval` on a safety-critical one), Scenario 6 = 99.9 (`anomalous-usage`), Scenario 7 = 40.0 (`insufficient-evidence`), Scenario 8 = two distinct parent incidents, confirmed not merged.
+`backend/run_self_test.py` runs all 8 scenarios end-to-end through the real pipeline (adapters → geo → triage → action executor) and asserts per-device-ICCID classification, corroboration count, and action type/status — plus a dedicated idempotency re-run check (re-running Scenario 2 confirms the second suspend attempt is correctly caught as `duplicate_suppressed`, not re-executed) and a Fleet Pulse journey smoke test (start → predictive amber/red legs → reroute approval → both reactive legs → final classification/action per leg). Current actual confidence scores: Scenario 1 = 99.5, Scenario 2 = 98.9 (corroboration 4 — V/U/G/Z all firing, since 2026-11-26's `Z` zone-usage signal), Scenario 3 = 100.0, Scenario 4 = 100.0 (per-site and parent), Scenario 5 = 92.4 vs. 90.4 (precedence beats raw score; same classification auto-suspends on a standard asset but is held `pending-approval` on a safety-critical one), Scenario 6 = 100.0 (`anomalous-usage`), Scenario 7 = 40.0 (`insufficient-evidence`), Scenario 8 = two distinct parent incidents, confirmed not merged.
 
 ## Independent review
 

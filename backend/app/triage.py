@@ -27,24 +27,30 @@ def score_outage(O: float, time_match: float, U: float, w: dict) -> float:
     return w["O"] * O + w["TimeMatch"] * time_match + w["U_inv"] * (100 - U)
 
 
-def score_identity_inconsistency(V: float, U: float, G: float | None, w: dict) -> float:
-    """Blends whichever of up to three signals are available for this incident: V (Telstra
+def score_identity_inconsistency(V: float, U: float, G: float | None, Z: float | None, w: dict) -> float:
+    """Blends whichever of up to four signals are available for this incident: V (Telstra
     CAMARA Location Verification against this device's own registered location), U (Cisco
-    Control Center usage anomaly), and G (the device's own self-reported GPS, compared
-    against Telstra's real network-measured point when one was taken) -- "use any or all
-    three inputs if available" (2026-11-24). None of these alone proves tampering/theft --
+    Control Center usage anomaly), G (the device's own self-reported GPS, compared against
+    Telstra's real network-measured point when one was taken), and Z (Cisco Get Device
+    Usage by Zone -- what share of this SIM's total usage is concentrated in a zone it
+    isn't expected to be in, 2026-11-26) -- "use any or all inputs if available"
+    (2026-11-24, extended for Z 2026-11-26). None of these alone proves tampering/theft --
     a mismatch also follows from legitimate movement, a stale registry, or a benign
     SIM/device swap -- this only scores how strongly the evidence points at a mismatch; see
     `derive_sub_reason` for the best-guess narrowing and action_executor.py for why this
     classification alone never auto-executes an action.
 
-    G is optional and, when absent, drops out of the average entirely rather than being
-    counted as zero -- V and U's weights rescale to fill its share, so an incident with
-    only V/U available scores exactly as it always has."""
-    if G is None:
-        vu_total = w["V"] + w["U"]
-        return (w["V"] * V + w["U"] * U) / vu_total
-    return w["V"] * V + w["U"] * U + w["G"] * G
+    G and Z are each optional and, when absent, drop out of the average entirely rather
+    than being counted as zero -- the remaining signals' weights rescale (by dividing by
+    their own weight sum) to fill the gap, so an incident with only a subset of these four
+    available scores exactly as it would have before the other(s) existed."""
+    parts = [("V", V), ("U", U)]
+    if G is not None:
+        parts.append(("G", G))
+    if Z is not None:
+        parts.append(("Z", Z))
+    weight_sum = sum(w[k] for k, _ in parts)
+    return sum(w[k] * val for k, val in parts) / weight_sum
 
 
 def score_fault(P: float, O: float, S: float, w: dict) -> float:
@@ -59,20 +65,22 @@ def score_usage(U: float, V: float, w: dict) -> float:
     return w["U"] * U + w["V_inv"] * (100 - V)
 
 
-def corroboration_count(V: float | None, U: float | None, G: float | None, ct: dict) -> int:
-    """Spec §15.1: count of cross-domain corroborating evidence sources firing -- up to 3
-    now that G (device self-reported GPS vs. Telstra's network reading) is back as an
-    optional input alongside V (Telstra Location Verification) and U (Cisco usage). These
-    are not claimed to be statistically independent -- both V and U ultimately observe
-    behaviour tied to the same mobile service/network context -- so this is evidence
-    strength, not proof, which is why this count alone never triggers an automatic action
-    (see action_executor.py)."""
+def corroboration_count(V: float | None, U: float | None, G: float | None, Z: float | None, ct: dict) -> int:
+    """Spec §15.1: count of cross-domain corroborating evidence sources firing -- up to 4
+    now that Z (Cisco Get Device Usage by Zone, 2026-11-26) joins G (device self-reported
+    GPS vs. Telstra's network reading) as an optional input alongside V (Telstra Location
+    Verification) and U (Cisco usage). These are not claimed to be statistically
+    independent -- both V and U ultimately observe behaviour tied to the same mobile
+    service/network context -- so this is evidence strength, not proof, which is why this
+    count alone never triggers an automatic action (see action_executor.py)."""
     count = 0
     if V is not None and V >= ct["V"]:
         count += 1
     if U is not None and U >= ct["U"]:
         count += 1
     if G is not None and G >= ct["G"]:
+        count += 1
+    if Z is not None and Z >= ct["Z"]:
         count += 1
     return count
 
@@ -109,6 +117,7 @@ def classify(signals: dict, weights: dict) -> dict:
     P = signals.get("P")
     S = signals.get("S")
     G = signals.get("G")
+    Z = signals.get("Z")
 
     thresholds = weights["thresholds"]
     scores = {}
@@ -117,7 +126,7 @@ def classify(signals: dict, weights: dict) -> dict:
         scores["outage-caused"] = score_outage(O, time_match, U or 0.0, weights["outage-caused"])
     if V is not None:
         scores["location-identity-inconsistency"] = score_identity_inconsistency(
-            V, U or 0.0, G, weights["location-identity-inconsistency"]
+            V, U or 0.0, G, Z, weights["location-identity-inconsistency"]
         )
     if P is not None and O is not None:
         scores["device-fault"] = score_fault(P, O, S or 0.0, weights["device-fault"])
@@ -150,7 +159,7 @@ def classify(signals: dict, weights: dict) -> dict:
     if "anomalous-usage" in qualifying and scores.get("location-identity-inconsistency", 0) >= thresholds["location-identity-inconsistency"]:
         qualifying.remove("anomalous-usage")
 
-    corr = corroboration_count(V, U, G, weights["corroboration_thresholds"])
+    corr = corroboration_count(V, U, G, Z, weights["corroboration_thresholds"])
 
     if not qualifying:
         return {

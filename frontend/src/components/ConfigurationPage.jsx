@@ -72,13 +72,47 @@ export default function ConfigurationPage() {
       </div>
 
       <h3 style={{ marginTop: 24 }}>Signals</h3>
+      {/* API badge merged directly into each signal's own definition (2026-11-26 feedback:
+          "Merge two 'APIs in use' and 'Signals'. Wherever applicable, mention the APIs
+          being used against the Signal definition itself") -- a separate standalone "APIs
+          in use" section repeated the same key for every row for no reason once each
+          signal already names which API produces it. The access-boundary note (Telstra
+          CAMARA + Cisco Jasper only, never device telemetry) stays as a callout above the
+          list since it applies to the table as a whole, not one row. */}
+      {metadata.api_access_note && (
+        <div className="incident-card" style={{ fontSize: 12, color: "#374151", marginBottom: 12 }}>
+          {metadata.api_access_note}
+        </div>
+      )}
       <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
-        {Object.entries(metadata.signals).map(([k, desc]) => (
-          <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0" }}>
-            <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
-            <span style={{ color: "#6b7280" }}>{desc}</span>
-          </div>
-        ))}
+        {Object.entries(metadata.signals).map(([k, desc]) => {
+          const api = metadata.apis?.[k];
+          return (
+            <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
+              <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
+              <span style={{ color: "#6b7280" }}>
+                {desc}
+                {api && (
+                  <div style={{ marginTop: 3, display: "flex", alignItems: "center", gap: 6 }}>
+                    <span
+                      style={{
+                        fontSize: 10, padding: "1px 6px", borderRadius: 10, flexShrink: 0,
+                        background: api.provider === "customer-telemetry" ? "#fef3c7" : "#e0f2f1",
+                        color: api.provider === "customer-telemetry" ? "#92400e" : "#0d6660",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {api.provider === "telstra-camara" && "Telstra CAMARA"}
+                      {api.provider === "cisco-jasper" && "Cisco Jasper"}
+                      {api.provider === "customer-telemetry" && "Customer telemetry — not Telstra/Cisco"}
+                    </span>
+                    <span style={{ fontSize: 11, fontStyle: "italic" }}>{api.api}</span>
+                  </div>
+                )}
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       <h3>Decision weights, by classification</h3>

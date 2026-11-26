@@ -193,15 +193,25 @@ def override_action(session, action_id: int, operator: str, reason: str) -> Acti
         # place -- only the UI guarded against this, not the API (Opus review finding L16).
         raise ValueError(f"cannot override action #{action_id}: status is '{action.status}', not 'executed'")
     device = session.get(Device, action.incident.device_iccid) if action.incident and action.incident.device_iccid else None
+    cisco_response = None
+    cisco_audit_history = None
     if action.action_type == "suspend_sim" and device is not None:
-        cisco_adapter.edit_device_details(device.iccid, "ACTIVATED")
+        cisco_response = cisco_adapter.edit_device_details(device.iccid, "ACTIVATED")
+        # Same independent re-confirmation as approve_pending() above -- a reactivation is
+        # just as real a state change as the original suspend, so it gets the same check.
+        cisco_audit_history = cisco_adapter.get_device_audit_history(device.iccid)
     action.status = "overridden"
     action.operator = operator
     action.reason = f"{action.reason} | OVERRIDDEN by {operator}: {reason}"
     if action.incident is not None:
         action.incident.status = "active"
     session.flush()
-    _log(session, action.incident_id, action.id, "action.overridden", {"operator": operator, "reason": reason})
+    detail = {"operator": operator, "reason": reason}
+    if cisco_response is not None:
+        detail["ccc_device_audit"] = cisco_response
+    if cisco_audit_history is not None:
+        detail["ccc_device_audit_history"] = cisco_audit_history
+    _log(session, action.incident_id, action.id, "action.overridden", detail)
     session.commit()
     return action
 
@@ -243,8 +253,14 @@ def approve_pending(session, action_id: int, operator: str) -> Action:
         raise ValueError("no pending-approval action with that id")
     device = session.get(Device, action.incident.device_iccid) if action.incident and action.incident.device_iccid else None
     cisco_response = None
+    cisco_audit_history = None
     if action.action_type == "suspend_sim" and device is not None:
         cisco_response = cisco_adapter.edit_device_details(device.iccid, "SUSPENDED")
+        # Wired up for real (2026-11-26): query Get Device Audit History back AFTER the
+        # state-change call, rather than only trusting edit_device_details's own immediate
+        # response -- this is what actually confirms, independently, that Cisco's side
+        # recorded the change (spec §15.6), not just documents the intent to one day do so.
+        cisco_audit_history = cisco_adapter.get_device_audit_history(device.iccid)
     action.status = "executed"
     action.operator = operator
     action.reason = f"{action.reason} | APPROVED by {operator}: Edit Device Details executed"
@@ -255,10 +271,15 @@ def approve_pending(session, action_id: int, operator: str) -> Action:
     # audit" entry (evidence/scores/thresholds already on the incident's evidence_json,
     # plus the operator and the exact moment approval happened) is distinct from the CCC
     # device audit -- `cisco_response` is the independent confirmation that the device/SIM
-    # status change actually occurred, not Continuum's own claim that it did.
+    # status change actually occurred, not Continuum's own claim that it did; `cisco_audit_history`
+    # is that same confirmation re-derived from Cisco's own queried audit trail rather than
+    # just the state-change call's own response, closing the "what if the two disagree" gap
+    # §15.6 flagged but didn't actually check for until now.
     detail = {"operator": operator, "layer": "continuum_decision_audit"}
     if cisco_response is not None:
         detail["ccc_device_audit"] = cisco_response
+    if cisco_audit_history is not None:
+        detail["ccc_device_audit_history"] = cisco_audit_history
     _log(session, action.incident_id, action.id, "action.approved", detail)
     session.commit()
     return action

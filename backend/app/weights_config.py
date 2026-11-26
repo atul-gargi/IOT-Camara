@@ -13,12 +13,14 @@ from app.db import WeightConfig
 
 DEFAULT_WEIGHTS = {
     "outage-caused": {"O": 0.60, "TimeMatch": 0.25, "U_inv": 0.15},
-    # V/U keep their original 0.75:0.25 ratio; G's 0.25 share only applies when a
-    # device-self-reported GPS reading is actually available for a given incident
-    # (2026-11-24: "use any or all three inputs if available") -- see
-    # triage.score_identity_inconsistency for how that's kept mathematically exact
-    # when G is missing, so adding it changes nothing for incidents that never had it.
-    "location-identity-inconsistency": {"V": 0.5625, "U": 0.1875, "G": 0.25},
+    # V still leads (3x U, same ratio as before); G (device GPS) and Z (Cisco zone-usage
+    # concentration, 2026-11-26) share the remaining 0.40 evenly -- both are corroborating-
+    # but-indirect signals compared to V's first-party network measurement, and each only
+    # applies when that particular reading/breakdown is actually available for a given
+    # incident ("use any or all inputs if available", 2026-11-24, extended 2026-11-26). See
+    # triage.score_identity_inconsistency for how the formula rescales to whichever subset
+    # of {V,U,G,Z} is present, so adding Z changes nothing for incidents that never have it.
+    "location-identity-inconsistency": {"V": 0.45, "U": 0.15, "G": 0.20, "Z": 0.20},
     "device-fault": {"P": 0.40, "O_inv": 0.30, "S": 0.30},
     "anomalous-usage": {"U": 0.70, "V_inv": 0.30},
     "thresholds": {
@@ -27,7 +29,7 @@ DEFAULT_WEIGHTS = {
         "device-fault": 80.0,
         "anomalous-usage": 75.0,
     },
-    "corroboration_thresholds": {"V": 70.0, "U": 60.0, "G": 60.0},
+    "corroboration_thresholds": {"V": 70.0, "U": 60.0, "G": 60.0, "Z": 60.0},
 }
 
 # Static metadata for the Configuration page -- kept short and outcome-focused
@@ -35,6 +37,7 @@ DEFAULT_WEIGHTS = {
 # a weight, not a development log) -- not user-editable; the numbers above are.
 METADATA = {
     "signals": {
+        "Trigger": "Connectivity-loss event -- the device going dark is what starts triage in the first place, before any signal below is even looked up.",
         "O": "Outage overlap % -- how much of the device's expected area sits inside a known network outage. 0-100.",
         "TimeMatch": "100 if the connectivity-loss moment falls inside the outage window, else 0.",
         "V": "Telstra network location check -- does the device's real network position match where it's expected to be? 0 = matches, 100 = doesn't.",
@@ -42,6 +45,7 @@ METADATA = {
         "P": "Diagnostic SMS ping result -- 0 = delivered, 100 = failed, blank = not attempted.",
         "S": "Location stationarity -- 100 if the last-known location hasn't moved between checks (fixed assets only).",
         "G": "Device's own self-reported GPS vs. Telstra's network-measured location. 0 = they agree, 100 = they disagree. Only used when a GPS reading is available.",
+        "Z": "Zone-usage concentration -- what share of this SIM's total data usage is sitting in a zone the device is NOT expected to be in. 0-100. Only used when a per-zone usage breakdown is checked.",
     },
     "formulas": {
         "outage-caused": {
@@ -49,8 +53,8 @@ METADATA = {
             "rationale": "Outage overlap is the main driver; timing confirms it lines up; a usage anomaly present at the same time counts slightly against a pure-outage explanation.",
         },
         "location-identity-inconsistency": {
-            "formula": "V*V_w + U*U_w + G*G_w (G only when available)",
-            "rationale": "Telstra's network check leads, since it's measured independently of anything on the device. Cisco's usage signal corroborates from a separate vendor. When the device's own GPS is available too, a GPS reading that disagrees with Telstra's network measurement adds further weight. This never proves theft or tampering on its own -- a genuine route change or a stale location record can look the same -- so this classification never auto-suspends a SIM; a human always decides.",
+            "formula": "V*V_w + U*U_w + G*G_w + Z*Z_w (G, Z only when available)",
+            "rationale": "Telstra's network check leads, since it's measured independently of anything on the device. Cisco's usage signal corroborates from a separate vendor. When the device's own GPS is available too, a GPS reading that disagrees with Telstra's network measurement adds further weight. When a per-zone usage breakdown is available too, usage concentrated in an unexpected zone adds further weight again -- the SIM's own traffic pattern saying it's active somewhere other than where it's registered. This never proves theft or tampering on its own -- a genuine route change or a stale location record can look the same -- so this classification never auto-suspends a SIM; a human always decides.",
         },
         "device-fault": {
             "formula": "P*P_w + (100-O)*O_inv_w + S*S_w",
@@ -61,6 +65,37 @@ METADATA = {
             "rationale": "Usage anomaly is the hypothesis itself; it only applies when the network location check agrees (otherwise location-identity-inconsistency is the better explanation).",
         },
     },
+    # Which real-world API actually produces each signal, and who can see it (2026-11-26
+    # feature request: list the APIs in use on the Configuration page, and distinguish
+    # Telstra's own access -- Telstra CAMARA + Cisco IoT Control Center (Jasper) APIs only,
+    # NEVER a device's own telemetry -- from an IoT customer's access to their own
+    # telemetry feed, which Telstra itself has no visibility into).
+    "apis": {
+        # Not a scored signal (O/V/U/P/S/G/Z) -- this is the triggering event itself (FR-1):
+        # a device going dark is what starts triage in the first place, before any of the
+        # signals below are even looked up. Omitted from an earlier pass of this table
+        # because that pass was built by iterating the lettered signals only; called out
+        # explicitly here since it's one of Telstra's 4 documented CAMARA APIs this project
+        # actually uses (2026-11-26, user-flagged gap).
+        "Trigger": {"api": "Telstra IoT Loss of Connectivity (CAMARA) -- the connectivity-drop event that starts triage", "provider": "telstra-camara"},
+        "O": {"api": "Telstra Network Availability (CAMARA)", "provider": "telstra-camara"},
+        "TimeMatch": {"api": "Telstra Network Availability (CAMARA)", "provider": "telstra-camara"},
+        "V": {"api": "Telstra Location Verification (CAMARA)", "provider": "telstra-camara"},
+        "U": {"api": "Cisco Get Device Usage (IoT Control Center)", "provider": "cisco-jasper"},
+        "P": {"api": "Cisco Send SMS -- diagnostic ping (IoT Control Center)", "provider": "cisco-jasper"},
+        "S": {"api": "Telstra Location Retrieval (CAMARA), compared against Continuum's own stored last-known position", "provider": "telstra-camara"},
+        "G": {"api": "Device/app's own self-reported GPS -- the IoT customer's own platform telemetry", "provider": "customer-telemetry"},
+        # Wired up for real 2026-11-26 (previously defined but never called at all).
+        "Z": {"api": "Cisco Get Device Usage by Zone (IoT Control Center)", "provider": "cisco-jasper"},
+    },
+    "api_access_note": (
+        "Telstra's own Admin view only ever sees Telstra CAMARA APIs and Cisco IoT Control "
+        "Center (Jasper) APIs -- it has no access to a device's own telemetry, full stop. "
+        "The G signal (device's own self-reported GPS) is the one exception on this page: "
+        "it represents the IoT customer's own telemetry, not a Telstra/Cisco API call, and in "
+        "a real deployment would only be available to Continuum when that customer is the one "
+        "logged in and has wired its own telemetry feed in -- never from Telstra's side."
+    ),
     "thresholds_note": "A hypothesis only 'wins' if its score clears its own threshold AND it's the highest-priority one that qualifies (location-identity-inconsistency > device-fault > anomalous-usage > outage-caused).",
     "corroboration_note": "How many independent signals agree, shown for transparency: V, U, and G (when available) each count once they individually clear their own threshold. More agreement is stronger evidence, not proof -- SIM suspension always requires a human's explicit approval regardless of this count.",
     "validation_status": (

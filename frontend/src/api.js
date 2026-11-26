@@ -1,4 +1,10 @@
-const BASE = "/api";
+// Defaults to a relative path, proxied to the backend by Vite dev / nginx in Docker. A
+// static build served with no proxy in front of it at all (2026-11-26 request: running on
+// a PC with no Node/npm to build a dev server, no Docker Desktop either -- just `npm run
+// build`'s plain output served by any static file server, e.g. Python's own
+// `http.server`) has nothing to proxy `/api` for it, so that case bakes the backend's full
+// origin in at build time instead via `VITE_API_BASE` (see README's "Run without Node").
+const BASE = import.meta.env.VITE_API_BASE || "/api";
 
 // Partner-account tenant switcher (2026-11-21) -- see backend/app/tenants.py's module
 // docstring for the honest caveat: this is a demo "acting as" identity, not real auth.

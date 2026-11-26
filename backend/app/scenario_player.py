@@ -258,6 +258,25 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
         _trace("Cisco Get Device Usage", usage_input, usage_response)
         U = cisco_adapter.usage_anomaly_score(usage_response)
 
+    # --- Cisco Usage by Zone (2026-11-26: wired up for real, previously defined but never
+    # called at all) -- optional, scenario-supplied like device_gps above: only present
+    # when a scenario is actually demonstrating a zone-concentration finding, so an
+    # incident with no `zone_check` block scores exactly as it always has (Z stays None
+    # and drops out of score_identity_inconsistency's weighted average entirely, same
+    # pattern as G). `expected_zone: false` means the zone just checked is NOT where this
+    # device is registered to be -- that's what makes a high usage share there suspicious.
+    Z = None
+    zone_cfg = usage_cfg.get("zone_check") if usage_cfg else None
+    if zone_cfg:
+        zone_input = {"iccid": device.iccid, "zone": zone_cfg["zone"]}
+        zone_response = cisco_adapter.get_device_usage_by_zone(
+            device.iccid, zone_cfg["zone"], zone_cfg["zone_usage_mb"],
+        )
+        _trace("Cisco Get Device Usage by Zone", zone_input, zone_response)
+        Z = cisco_adapter.zone_usage_mismatch_score(
+            zone_response, usage_cfg.get("usage_mb", 0.0), zone_cfg.get("expected_zone", True),
+        )
+
     # --- Cisco Session Details ---
     # Real, documented response fields only (confirmed against developer.cisco.com/docs/
     # control-center/get-session-details/): iccid, dateSessionStarted, dateSessionEnded,
@@ -287,7 +306,7 @@ def _process_device_event(session, scenario_name: str, event: dict, weights: dic
     # (not a scripted scenario flag) -- None for a mobile device or when no Location Retrieval
     # call was made at all, rather than ever being guessed.
 
-    signals = {"O": O, "TimeMatch": time_match, "V": V, "U": U, "P": P, "S": S, "G": G}
+    signals = {"O": O, "TimeMatch": time_match, "V": V, "U": U, "P": P, "S": S, "G": G, "Z": Z}
     # mobility_type isn't a scoring signal -- it's only read by derive_sub_reason to tell
     # "moved" apart from "tampered with" for a location/identity-inconsistency classification.
     result = triage.classify({**signals, "mobility_type": device.mobility_type}, weights)
