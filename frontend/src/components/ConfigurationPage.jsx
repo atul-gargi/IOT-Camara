@@ -1,6 +1,31 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 
+// Shared provider badge for an API entry, used by both the scored-signal list and the
+// separate non-signal-API list below it (2026-11-26 feedback: "Should Trigger be also
+// moved out, because its not a signal" -- pulled the rendering out once two sections
+// needed the identical badge instead of copy-pasting it a second time).
+function ApiBadge({ api }) {
+  if (!api) return null;
+  return (
+    <div style={{ marginTop: 3, display: "flex", alignItems: "center", gap: 6 }}>
+      <span
+        style={{
+          fontSize: 10, padding: "1px 6px", borderRadius: 10, flexShrink: 0,
+          background: api.provider === "customer-telemetry" ? "#fef3c7" : "#e0f2f1",
+          color: api.provider === "customer-telemetry" ? "#92400e" : "#0d6660",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {api.provider === "telstra-camara" && "Telstra CAMARA"}
+        {api.provider === "cisco-jasper" && "Cisco Jasper"}
+        {api.provider === "customer-telemetry" && "Customer telemetry — not Telstra/Cisco"}
+      </span>
+      <span style={{ fontSize: 11, fontStyle: "italic" }}>{api.api}</span>
+    </div>
+  );
+}
+
 export default function ConfigurationPage() {
   const [weights, setWeights] = useState(null);
   const [metadata, setMetadata] = useState(null);
@@ -85,35 +110,40 @@ export default function ConfigurationPage() {
         </div>
       )}
       <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
-        {Object.entries(metadata.signals).map(([k, desc]) => {
-          const api = metadata.apis?.[k];
-          return (
-            <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
-              <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
-              <span style={{ color: "#6b7280" }}>
-                {desc}
-                {api && (
-                  <div style={{ marginTop: 3, display: "flex", alignItems: "center", gap: 6 }}>
-                    <span
-                      style={{
-                        fontSize: 10, padding: "1px 6px", borderRadius: 10, flexShrink: 0,
-                        background: api.provider === "customer-telemetry" ? "#fef3c7" : "#e0f2f1",
-                        color: api.provider === "customer-telemetry" ? "#92400e" : "#0d6660",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {api.provider === "telstra-camara" && "Telstra CAMARA"}
-                      {api.provider === "cisco-jasper" && "Cisco Jasper"}
-                      {api.provider === "customer-telemetry" && "Customer telemetry — not Telstra/Cisco"}
-                    </span>
-                    <span style={{ fontSize: 11, fontStyle: "italic" }}>{api.api}</span>
-                  </div>
-                )}
-              </span>
-            </div>
-          );
-        })}
+        {Object.entries(metadata.signals).map(([k, desc]) => (
+          <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
+            <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
+            <span style={{ color: "#6b7280" }}>
+              {desc}
+              <ApiBadge api={metadata.apis?.[k]} />
+            </span>
+          </div>
+        ))}
       </div>
+
+      {/* Separate from Signals on purpose (2026-11-26 feedback: "Should Trigger be also
+          moved out, because its not a signal" -- correct, and the same applies to Get
+          Device Audit History once that was wired up for real too, §16.7). Neither is a
+          scored input to triage.classify(): Trigger fires BEFORE classification even
+          starts, the audit-history query fires AFTER an action has already been approved
+          and executed -- a confirmation of a decision already made, not evidence the
+          decision was based on. */}
+      {metadata.non_signal_apis && (
+        <>
+          <h3>Other APIs used (not scored signals)</h3>
+          <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
+            {Object.entries(metadata.non_signal_apis).map(([k, info]) => (
+              <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
+                <strong style={{ width: 110, flexShrink: 0 }}>{k}</strong>
+                <span style={{ color: "#6b7280" }}>
+                  {info.description}
+                  <ApiBadge api={info} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <h3>Decision weights, by classification</h3>
       {Object.entries(metadata.formulas).map(([hyp, info]) => (

@@ -37,7 +37,6 @@ DEFAULT_WEIGHTS = {
 # a weight, not a development log) -- not user-editable; the numbers above are.
 METADATA = {
     "signals": {
-        "Trigger": "Connectivity-loss event -- the device going dark is what starts triage in the first place, before any signal below is even looked up.",
         "O": "Outage overlap % -- how much of the device's expected area sits inside a known network outage. 0-100.",
         "TimeMatch": "100 if the connectivity-loss moment falls inside the outage window, else 0.",
         "V": "Telstra network location check -- does the device's real network position match where it's expected to be? 0 = matches, 100 = doesn't.",
@@ -71,13 +70,6 @@ METADATA = {
     # NEVER a device's own telemetry -- from an IoT customer's access to their own
     # telemetry feed, which Telstra itself has no visibility into).
     "apis": {
-        # Not a scored signal (O/V/U/P/S/G/Z) -- this is the triggering event itself (FR-1):
-        # a device going dark is what starts triage in the first place, before any of the
-        # signals below are even looked up. Omitted from an earlier pass of this table
-        # because that pass was built by iterating the lettered signals only; called out
-        # explicitly here since it's one of Telstra's 4 documented CAMARA APIs this project
-        # actually uses (2026-11-26, user-flagged gap).
-        "Trigger": {"api": "Telstra IoT Loss of Connectivity (CAMARA) -- the connectivity-drop event that starts triage", "provider": "telstra-camara"},
         "O": {"api": "Telstra Network Availability (CAMARA)", "provider": "telstra-camara"},
         "TimeMatch": {"api": "Telstra Network Availability (CAMARA)", "provider": "telstra-camara"},
         "V": {"api": "Telstra Location Verification (CAMARA)", "provider": "telstra-camara"},
@@ -87,6 +79,27 @@ METADATA = {
         "G": {"api": "Device/app's own self-reported GPS -- the IoT customer's own platform telemetry", "provider": "customer-telemetry"},
         # Wired up for real 2026-11-26 (previously defined but never called at all).
         "Z": {"api": "Cisco Get Device Usage by Zone (IoT Control Center)", "provider": "cisco-jasper"},
+    },
+    # APIs Continuum genuinely calls but that are NOT scored inputs to triage.classify() --
+    # kept out of "signals"/"apis" above on purpose (2026-11-26 feedback: "Should Trigger
+    # be also moved out, because its not a signal" -- correct, and the same question
+    # applies to Get Device Audit History once that was wired up for real too). Both fire
+    # at a different point in the pipeline than a signal: Trigger fires BEFORE
+    # classification even starts (it's what creates the event in the first place); the
+    # audit-history query fires AFTER an action has already been approved and executed
+    # (it's a confirmation of a decision already made, see §15.6's two-audit-layer split),
+    # never an input the decision itself was based on.
+    "non_signal_apis": {
+        "Trigger": {
+            "description": "Connectivity-loss event -- the device going dark is what starts triage in the first place, before any signal above is even looked up.",
+            "api": "Telstra IoT Loss of Connectivity (CAMARA)",
+            "provider": "telstra-camara",
+        },
+        "Audit confirmation": {
+            "description": "Queried AFTER a suspend/reactivate action already executed, to independently confirm the SIM's state actually changed on Cisco's side -- not evidence used to decide anything, a check on a decision already made and acted on.",
+            "api": "Cisco Get Device Audit History (IoT Control Center)",
+            "provider": "cisco-jasper",
+        },
     },
     "api_access_note": (
         "Telstra's own Admin view only ever sees Telstra CAMARA APIs and Cisco IoT Control "
