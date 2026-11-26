@@ -1,48 +1,67 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { scenarioLabel } from "../scenarioMeta.js";
 import { needsAction } from "../priority.js";
 
-// Makes a Dashboard stat tile's number act like a hyperlink: hovering reveals exactly which
-// incidents are counted in it. Clicking one of THOSE listed incidents (2026-11-25 feedback:
-// "should take to corresponding Action Register entry instead of Diagnostic. Similarly,
-// where action is not pending, it should take to Device Register entry instead of
-// Diagnostic") goes to whichever place actually has something to DO about it: Action
+// Makes a Dashboard stat tile's number act like a hyperlink: clicking it reveals exactly
+// which incidents are counted in it. Clicking one of THOSE listed incidents (2026-11-25
+// feedback: "should take to corresponding Action Register entry instead of Diagnostic.
+// Similarly, where action is not pending, it should take to Device Register entry instead
+// of Diagnostic") goes to whichever place actually has something to DO about it: Action
 // Register if a decision is still waiting (needsAction), otherwise the incident's own device
 // in Device Register -- a correlated parent incident has no single device of its own, so
 // that case alone still falls back to Diagnostics (onSelectIncident).
 //
-// Clicking the NUMBER ITSELF (not one of the listed incidents) is a different action --
-// `onSelectStat` (2026-11-25: "If user clicks on any of 7 stats, it should apply as filter
-// for all tiles below including map") toggles this whole category on as a filter for
-// everything else on the page, rather than navigating anywhere.
+// Clicking the NUMBER/LABEL also toggles `onSelectStat` (2026-11-25: "If user clicks on any
+// of 7 stats, it should apply as filter for all tiles below including map") -- this whole
+// category becomes the active filter for everything else on the page, alongside opening
+// this list. That's a separate, independent effect from the list's own open/closed state.
+//
+// The list itself is click-triggered only, not hover (2026-11-25 feedback: "Drop down list
+// should only appear when user clicks on stats count box") -- it closes again on a second
+// click of the same stat, a click anywhere else on the page, or when a DIFFERENT stat
+// becomes the active filter instead (the effect below, keyed on `selected`).
 export default function StatTile({ value, label, incidents, onSelectIncident, onViewActionRegister, onViewDeviceRegistry, selected, onSelectStat }) {
   const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
   const hasIncidents = incidents.length > 0;
+
+  useEffect(() => {
+    if (!selected) setOpen(false);
+  }, [selected]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutsideClick(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [open]);
+
+  function handleToggle() {
+    onSelectStat();
+    if (hasIncidents) setOpen((o) => !o);
+  }
 
   return (
     <div
+      ref={containerRef}
       className="stat-tile"
       style={{ position: "relative", outline: selected ? "2px solid var(--accent)" : undefined }}
-      onMouseEnter={() => hasIncidents && setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
     >
       <div
         className="value"
-        onClick={onSelectStat}
+        onClick={handleToggle}
         title="Click to filter the Map and tiles below by this"
         style={{ cursor: "pointer", color: selected ? "var(--accent)" : undefined }}
       >
         {value}
       </div>
-      <div className="label" onClick={onSelectStat} style={{ cursor: "pointer" }}>{label}</div>
+      <div className="label" onClick={handleToggle} style={{ cursor: "pointer" }}>{label}</div>
 
-      {/* Visible on hover as before, but ALSO stays visible once this stat is the active
-          filter (2026-11-25 feedback: "List for applicable stats, should be visible, after
-          user clicks on the stat") -- a click is a persistent choice, not a hover, so the
-          list shouldn't require the mouse to stay over the tile to keep showing it. Still
-          gated on `hasIncidents` either way -- nothing to click through if there's nothing
-          to list. */}
-      {(open || selected) && hasIncidents && (
+      {open && hasIncidents && (
         <div
           style={{
             position: "absolute", left: 0, top: "100%", zIndex: 2000, marginTop: 4,

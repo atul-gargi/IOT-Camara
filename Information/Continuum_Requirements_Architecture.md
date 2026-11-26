@@ -33,20 +33,21 @@ across four distinct, realistic incident classes, using real API contracts (live
 
 ## 4. Scope
 
-### In scope (10-day POC)
-- Four demo scenarios, each exercising a distinct branch of the triage engine (see §8).
+### In scope (10-day POC; extended post-hackathon, see §18-§20)
+- Four (now eight, plus one live journey — §8/§18) demo scenarios, each exercising a distinct branch of the triage engine.
 - Hybrid data strategy: live calls to Telstra sandbox where it returns genuinely query-driven data (Network Availability); live calls wrapped with a scenario-override adapter where sandbox returns fixed sample data (Location Retrieval, Location Verification, Loss of Connectivity); full simulation, built to the real documented REST contract, for Cisco IoT Control Center (no sandbox access available).
 - Device Registry correlating identifiers across API families (ICCID ↔ MSISDN ↔ session IP ↔ asset metadata ↔ expected geofence).
 - Geo-normalization module converting all location formats (CAMARA circle/polygon, WKT multipolygon, Cisco session/cell context) into GeoJSON with a shared overlap-scoring formula.
 - Triage/scoring engine producing a classification + confidence score + evidence trail per incident, including multi-event correlation (N connectivity-loss events → 1 parent incident) for mass-outage scenarios.
-- Action executor: ticket suppression, technician dispatch, automated SIM suspension (Cisco `Edit Device Details`), audit logging (`Get Device Audit History`).
-- React dashboard: white background, left-hand navigation, scenario player, live incident timeline, evidence/confidence panel, device registry view, audit log, ROI counter.
+- Action executor: ticket suppression, technician dispatch, automated SIM suspension (Cisco `Edit Device Details`), reroute (§18), audit logging (`Get Device Audit History`).
+- React dashboard: white background, left-hand navigation, simulators page, live incident timeline (Action Register + Diagnostics, split §9), customizable/movable tile grid with a fixed Overview Stats block and cross-tile stat filtering (§20), device registry view, audit log, Live Journey page (§18).
+- A simulated login screen distinguishing Admin (full visibility) from a tenant login (own fleet only) from a self-serve `dNNN` owner-isolated identity (§19) — explicitly not real authentication (see §19's own caveat).
 - A day-by-day build plan and a credible production deployment narrative for the pitch.
 
-### Out of scope (explicitly, for this POC)
+### Out of scope (explicitly)
 - Live production device fleets or real customer data.
 - Full Cisco Control Center integration (no sandbox access — simulated only, see §6).
-- Multi-tenant auth/billing (single-tenant demo only).
+- **Real** multi-tenant auth/billing — a simulated tenant/owner identity layer now exists (§19) purely as a demo convenience (an `X-Tenant`/`X-Owner` header any client could set to anything), not actual authentication; no password is ever verified beyond the two hardcoded demo accounts.
 - Mobile app / native clients.
 - Real insurance or SLA-credit settlement integration (mentioned only as a commercial pitch angle).
 
@@ -69,6 +70,9 @@ across four distinct, realistic incident classes, using real API contracts (live
 | FR-13 | System shall provide a dashboard showing: live incident timeline, map + evidence panel per incident, confidence-score breakdown, device registry, audit log, and an avoided-cost/ROI counter |
 | FR-14 | System shall expose all decision-rubric weights, thresholds, and corroboration thresholds (§14) on a dedicated Configuration page, editable by the user, with each formula's definition and rationale shown alongside; changes apply to the next classification only, never retroactively, and each incident stores the exact weight values used to produce it |
 | FR-15 | System shall record every upstream API call (Telstra and Cisco) made while processing an incident — API name, full input, full output — and expose it per-incident as a collapsible trace in the dashboard |
+| FR-16 | System shall support a scripted, multi-leg "Live Journey" for a moving asset, predicting transit-time-vs-tolerance breaches ahead of a scheduled/unplanned outage and proposing a reroute action gated by the same approval policy as §15, independently of the static per-device scenario engine (§18) |
+| FR-17 | System shall let any user sign in with a self-chosen identity (`dNNN`) that sees the full device fleet (same visibility as Admin) while keeping that identity's own incidents, actions, audit entries, decision-rubric configuration, and dashboard layout isolated from every other concurrent identity (§19) |
+| FR-18 | System shall let a user rearrange, resize, add, and remove dashboard chart tiles (grouped by any of industry/state/criticality/vendor/asset type/customer), persist that layout per login identity, and apply a click on any fixed Overview Stat as a shared filter across every tile including the map (§20) |
 
 ## 6. Data Source & Integration Strategy
 
@@ -160,11 +164,13 @@ Each scenario is a versioned JSON config consumed by the Scenario Player (FR-12)
                             ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │ REACT DASHBOARD                                                      │
-│  White background, left-hand nav (Dashboard / Live Incidents /       │
-│  Scenario Player / Device Registry / Audit Log / Configuration),      │
-│  map + timeline + evidence panel (incl. collapsible weights-used      │
-│  and API-call trace per incident, FR-14/FR-15), confidence            │
-│  breakdown, ROI counter                                               │
+│  White background, left-hand nav (Dashboard / Action Register /      │
+│  Diagnostics / Device Register / Audit Log / Simulators /            │
+│  Configuration) behind a simulated login gate (§19), movable/         │
+│  resizable tile grid + fixed Overview Stats with cross-tile stat      │
+│  filtering (§20), map + evidence panel (incl. collapsible weights-    │
+│  used and API-call trace per incident, FR-14/FR-15), Live Journey     │
+│  page (§18) reached via Simulators, confidence breakdown, ROI counter │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -499,7 +505,7 @@ Explicit, unambiguous instructions for generating architecture diagrams and a pi
 
 1. **System architecture diagram** — reproduce the component/data-flow diagram in §9 as a proper diagram (not ASCII): boxes for Scenario Player, Telstra Adapter, Cisco Adapter (grouped under "Simulation/Ingestion Layer") → Device Registry → Geo-Normalization Module → Triage/Scoring Engine → Action Executor → React Dashboard, top to bottom. Add two external-system boxes feeding the Ingestion Layer: "Telstra CAMARA APIs" (label: Network Availability = live call; Location Retrieval/Verification/Loss-of-Connectivity = override-adapter per §6) and "Cisco IoT Control Center" (label: fully simulated, no sandbox, per §6). Add a side box "Configuration (editable weights, §14/FR-14)" feeding into the Triage/Scoring Engine, and an "Audit Log" box fed by the Action Executor.
 2. **Sequence diagram, one per scenario** (§8 table + §14.4 Scenario 5) — actors: Device/SIM, Telstra Adapter, Cisco Adapter, Triage Engine, Action Executor. Show the specific signals exchanged and the resulting action for each of the 5 scenarios, including the two-device conflict case in Scenario 5 (standard asset auto-suspends vs. safety-critical asset held pending-approval, §15.3).
-3. **Entity-relationship diagram** for the data model — source of truth is `backend/app/db.py`: `Device` (iccid PK), `Incident` (self-referencing `group_incident_id` for the correlation parent/child relationship, FK to `Device`), `Action` (FK to `Incident`), `AuditLog` (FK to `Incident` and `Action`), `WeightConfig` (singleton).
+3. **Entity-relationship diagram** for the data model — source of truth is `backend/app/db.py`: `Device` (iccid PK, incl. `last_known_lat/lon/radius_m/at` — Continuum's own memory of last-seen position, §16.9), `Incident` (self-referencing `group_incident_id` for the correlation parent/child relationship, FK to `Device`, `owner` column for per-login isolation — §19), `Action` (FK to `Incident`), `AuditLog` (FK to `Incident` and `Action`), `WeightConfig` (owner-keyed row per login identity, not a singleton — §19).
 4. **Action-safety decision-flow diagram** (§15) — the gate stack as a flowchart: classification clears threshold? → corroboration count ≥2? → safety-critical asset? → kill-switch enabled? → idempotency check → Execute / Pending-approval / Blocked, with the exact branch labels from §15.1–§15.5.
 5. **Production deployment diagram** (§10) — Continuum service as its own box, with outbound arrows (REST calls + inbound webhooks) to two separate external boxes: "Telstra Network APIs" and "Cisco IoT Control Center" — explicitly drawn as peers/dependencies, not nested inside either, to make the "not hosted inside Control Center" point visually, not just in prose.
 
@@ -523,3 +529,89 @@ Suggested slide order, each mapped to the section carrying its real content (don
 ### 17.3 Source-of-truth note
 
 If any diagram or slide content seems to conflict with the live code (`backend/app/`, `frontend/src/`), the code wins — this document is kept in sync manually and the self-test (`backend/run_self_test.py`) is the actual behavioral ground truth. Re-run it before finalizing any diagram that claims a specific confidence score or classification outcome.
+
+## 18. Live Journey — Melbourne→Sydney Cold-Chain Truck (implemented, 2026-11-20/21)
+
+What §16.12 flagged as "a natural fit, not a parallel effort" was built as its own feature, separate from the static per-device scenario engine (§8/§12): a single mobile asset (`ICCID-MELSYD-0011`, `mobility_type="mobile"`, `criticality_tier="safety-critical"`, National Freight's tenant) driving a scripted Melbourne→Sydney route, walking through four legs in sequence rather than one static trigger. Reached from Simulators → "Fleet Pulse" (`JourneyPage.jsx`), not its own sidebar item.
+
+**Design principle, carried through the whole implementation:** reuse the existing triage/action engine everywhere it legitimately applies, and only add genuinely new machinery for the two things with no existing analog — predictive ETA-vs-tolerance math, and the `reroute` action type.
+
+### 18.1 The four legs
+
+| Leg | Type | Mechanism | Classification / outcome |
+|---|---|---|---|
+| 1 | `unplanned_outage_transit` | **New**: predicted transit time through an outage zone (`distance_km / speed_kmh`) vs. a cold-chain `tolerance_minutes`, scored directly against the outage's own Expected-Time-to-Restore (read from the real Network Availability response, not re-derived from config) | `outage-transit-amber` (within tolerance) or `outage-transit-red` (exceeds it) — both can go to a human: amber is scripted as "Ignore" in the demo, red still routes through the same `reroute` action type as leg 2 |
+| 2 | `planned_outage_ahead` | Same ETA-vs-tolerance math, against a scheduled maintenance window further down the route | `outage-transit-red` (the demo's scripted case) → `reroute` action, **always `pending-approval`** (§15.1's unconditional approval gate, extended to this new action type) |
+| 3 | `connectivity_loss_no_outage` | **Reused unchanged**: a real connectivity-loss event fed through `scenario_player._process_device_event()`, the exact reactive engine every other scenario uses | `device-fault` → dispatch technician |
+| 4 | `route_deviation` | **Reused unchanged**: same reactive pipeline, with a `location_verification: FALSE` reading against the route corridor | `location-identity-inconsistency` → suspend-SIM recommendation, always `pending-approval` (§15.1) — scripted demo choice is "Don't suspend," since this truck carries safety-critical cargo and cutting its own connectivity on suspicion is its own risk |
+
+Legs 1/2's Incident rows are constructed **directly** by `journey_engine.py`, bypassing `triage.classify()` on purpose — this is ETA-vs-tolerance math, not evidence-fusion scoring, the same way a correlated parent incident already bypasses it (§14.4). Legs 3/4 are two more events through the unmodified reactive engine; no new classification logic was added for them.
+
+### 18.2 Lazy, order-enforced leg creation
+
+Every leg's Incident is created **on demand** (`trigger_leg`), not batch-created the moment an earlier gate clears — a frontend-driven call fires once the truck's simulated position actually reaches that leg's point on the route. A backend invariant (`_REQUIRES_LEG_FIRST`, and a check that leg 2's `reroute` action is already `executed` before either reactive leg can be triggered) enforces the logical ordering independently of frontend timing, so the truck can't be shown deciding about a connectivity-loss event it hasn't physically reached yet. `trigger_leg` is idempotent: calling it again once a leg's incident exists just returns that same incident.
+
+### 18.3 What's genuinely new vs. reused
+
+- **New:** the ETA-vs-tolerance prediction (`_predict`), the `reroute` action type (added to `action_executor.py`'s `_INCIDENT_STATUS_ON_EXECUTE` / `_KILL_SWITCH_GATED`, always-approval-gated like `suspend_sim` per §15.1), the route/leg JSON format (`backend/journeys/journey_melbourne_sydney.json` — route polyline, `detour_route`, `speed_kmh`, `tolerance_minutes`, per-leg outage/event config), and `Device.last_known_lat/lon` being driven by the truck's live simulated position (`update_position`, called every animation frame by `JourneyPage.jsx`) rather than only at leg-creation points.
+- **Reused, unchanged:** the full reactive pipeline (`scenario_player._process_device_event`), the entire action-safety policy (§15 — kill-switch, idempotency guard, safety-critical exception, two-layer audit), the real `IncidentCard` component and its actual Approve/Reject/Request-dispatch buttons (clicking them on the Journey page is a real action, visible in Action Register/Audit Log too, not a page-local fake), and the `_source`-tagged API-call trace convention (§16.10 item 6).
+
+### 18.4 Known, accepted limitation
+
+`update_position` is **not owner-scoped** (§19): `Device.last_known_lat/lon` is one shared row per device, not one per login. Two self-serve `dNNN` logins both running the same shared Fleet Pulse truck concurrently will each see the *other's* position updates on the map, even though their own incidents/actions/journey progress stay correctly isolated (`_incidents_by_leg` is owner-scoped). Documented in `journey_engine.py`'s own docstring as a known limitation of this demo's single shared device table, not an oversight — fixing it would require a per-owner shadow copy of device position, not attempted here.
+
+### 18.5 Backlog this closes / leaves open
+
+Closes the "natural fit" recommendation in §16.12 for the *network-transit* ETA-vs-tolerance shape. §16.12's one genuine unaddressed gap — a physical/business-process signal (refrigeration state, temperature trend) and a *cargo-thermal* time-to-impact, as opposed to this feature's current *network-transit* tolerance — remains open and is still the recommended next slice if that backlog item is ever picked up, reusing this same journey rather than building a third demo.
+
+## 19. Multi-User Access Model — Tenant vs. Owner Scoping (implemented, 2026-11-24/25)
+
+A simulated login screen (`Login.jsx`) gates the whole app. As with every other "auth" claim in this document (§6.2's dev-only auth gap, §16.7 C2), this is explicitly **not real authentication** — no password is ever checked beyond matching two hardcoded demo strings, and nothing stops a client from setting either header directly. It exists to make two different, orthogonal kinds of scoping demonstrable, not to secure anything.
+
+### 19.1 Two separate, orthogonal dimensions
+
+| Dimension | Header | Scopes | Set by |
+|---|---|---|---|
+| **Tenant** | `X-Tenant` | Which **devices** are visible (`Device.customer_id`) | `Admin`/no header → `None` (sees every tenant's fleet); `NationalFreight`/National123 → `CUST-LOGISTICS-07` (its own fleet only) |
+| **Owner** | `X-Owner` | Which **incidents/actions/audit entries/decision-rubric config/dashboard layout** are visible or editable (`Incident.owner`, `WeightConfig.owner`, localStorage key suffix) | A self-serve `dNNN` login → that typed string; `Admin`/`NationalFreight` → `None` (no extra restriction, same as today) |
+
+These were deliberately kept separate rather than merged into one "tenant" concept, because the actual requirement (user's own words) was: *"It should be able to see all devices just like Admin. However, the tiles layouts, configuration settings, incidents raised etc. should be independent of other users."* A self-serve login needed full device visibility (tenant dimension = unrestricted) **and** isolated incident/config/layout state (owner dimension = restricted to itself) — two different axes, not one stricter tenant.
+
+### 19.2 Three login identities
+
+1. **Admin / Telstra123** — `tenant=None`, `owner=None`. Sees everything, no isolation. Credentials not shown on screen (demo-hygiene choice), but still work.
+2. **NationalFreight / National123** — `tenant=CUST-LOGISTICS-07`, `owner=None`. Scoped to its own device fleet, same as any other tenant-restricted login; shares the one global "no owner" incident/config pool with Admin (unchanged from the pre-owner-scoping behavior).
+3. **Self-serve `dNNN` (any digits, any password)** — `tenant=None` (full fleet visibility, same as Admin), `owner=<the typed string>` (its own isolated incidents/actions/audit entries/decision-rubric config/dashboard layout). Exists so multiple people can try the app concurrently without colliding — see §19.3.
+
+### 19.3 What stays isolated per owner, and how
+
+- **Incidents/Actions/AuditLog**: every relevant router (`incidents.py`, `actions.py`, `audit.py`, `scenarios.py`, `journeys.py`) depends on `current_owner` and applies `incident_visible_to_owner` alongside the pre-existing `incident_visible_to_tenant` check (§19.1's tenant-visibility helper, which already covered the per-device-id ACTION-endpoint gap found in a 2026-11-25 pass — see `tenant_scope.py`'s own docstring).
+- **Idempotency guard (§15.4)**: `action_executor._existing_executed()` now also filters by `Incident.owner == incident.owner` — without this, two owners independently running the identical scenario would have the second one's suspend action incorrectly skipped as a "duplicate" of the first owner's already-executed one.
+- **Decision-rubric config (FR-14)**: `WeightConfig` changed from a singleton row to one row per owner (`weights_config.get_weights`/`save_weights(..., owner=...)`); editing thresholds under one owner never affects another's or Admin's.
+- **Reset demo data**: an owner-scoped `/api/scenarios/reset` call only deletes that owner's own incidents/actions/audit entries, leaving every other owner's and Admin's data untouched (`scenario_player.reset_demo_data(owner=...)`).
+- **Dashboard tile layout**: `DashboardTileGrid`'s `localStorage` key is suffixed by the actual login `username` (unique per identity: `Admin`, `NationalFreight`, `d1`, `d2`, ...), not by `tenant` alone — `tenant` alone would put the literal Admin and every self-serve login on the identical key, since they all share `tenant=None`.
+- **Shared Fleet Pulse journey concurrency**: `journey_engine._incidents_by_leg` is owner-scoped, so two owners independently starting/advancing the one shared journey (`journey_melbourne_sydney`) get fully separate incident tracks with no state collision — verified directly (two concurrent `d1`/`d2` runs produced incident ids 1 and 2, not a shared/overwritten set).
+
+### 19.4 Known, accepted limitation
+
+Device state itself (`Device.last_known_lat/lon`, the map marker position) is **not** owner-scoped — there is no per-owner shadow copy of a device's position, since a device is one shared row regardless of how many owners happen to be looking at it right now. This surfaces concretely in the Live Journey feature (§18.4): two owners driving the same shared truck will see each other's position updates on the map even though their incidents/decisions stay isolated. Accepted as out of scope for this pass — fixing it would mean either per-owner device shadow rows or treating "which owner is currently driving this specific device" as its own lockable resource, both bigger changes than the isolation guarantee actually being asked for (incidents/actions/audit/config/layout, not device telemetry itself).
+
+## 20. Customizable Dashboard — Movable Tile Grid + Fixed Overview Stats (implemented, 2026-11-25)
+
+The Dashboard (`Dashboard.jsx`) now has two layers: a **fixed** Overview Stats block (not removable, not part of the movable grid) and a **movable/resizable/removable** tile grid underneath it (`DashboardTileGrid.jsx`) holding the live fleet map and any number of breakdown charts.
+
+### 20.1 Fixed Overview Stats
+
+Seven stats (`statCategories.js`'s `CATEGORIES`), each a plain count by default, with a shared **Distribution** dropdown that re-renders every stat as a breakdown by the user's choice of industry / state / criticality tier / device priority / vendor / asset type / customer, rather than a bare number — addressing "allow user to see the numbers against distribution" without turning each stat into its own separately-configured tile (an earlier design that was tried and reverted per direct feedback: "Need the same fixed stats as before. Just allow user to see the numbers against distribution.").
+
+Clicking a stat sets `selectedStatKey` (lifted to `Dashboard.jsx`), which narrows every tile below it — map included — on top of (not instead of) the existing industry/vendor/search filters; a "Clear filter" affordance appears alongside the active filter's label. Clicking a listed incident under a stat routes to Action Register if it's still awaiting a decision, or to Device Register if the action already resolved — never to Diagnostics for either case, since those are the pages that actually answer "what do I do about this" / "what's this device's status," and Diagnostics is reserved for the evidence drill-down from those pages, not a landing page in its own right.
+
+Accuracy pass on stat labels (direct feedback, 2026-11-25): "SIMs auto-suspended (fraud)" was corrected to reflect that SIMs are *never* auto-suspended (§15.1 — always approval-gated); "Held for review" became "Recommended for review" (nothing is literally "on hold" waiting for this engine specifically); "Pending Human Approval" became "Pending Approval."
+
+### 20.2 Movable tile grid
+
+Percent-based x/w and pixel-based y/h per tile, drag/resize/add/remove, persisted to `localStorage` per login identity (§19.3). Each non-map tile picks a `groupBy` (industry / state / criticality tier / device priority / vendor / asset type / customer) and a chart type (pie/bar); the map tile reuses the exact `MapView.jsx` component the old dedicated Map page used. A tile's title is derived live from its current `groupBy`/chart-type selection, not a static "Breakdown" label, so it updates the instant the user changes either picker.
+
+### 20.3 Known, accepted limitation
+
+Tile layout and Overview Stats' own 7 numbers are two different "always visible" things with different filtering rules by design: Overview Stats always counts against the full filtered set (industry/vendor/search filters only), so clicking one of its own 7 numbers never changes the other 6 — only the tiles below respond to a stat click. This is intentional (the stats are meant to stay a stable reference point while the user explores a slice below them), not an oversight that the stats "don't filter themselves."

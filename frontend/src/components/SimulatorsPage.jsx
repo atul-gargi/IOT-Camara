@@ -186,6 +186,24 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
 
   return (
     <div>
+      {/* Moved to the very top of the page, above the scenario list (2026-11-25 feedback:
+          "Move 'Reset demo data' to top somewhere easily visible and user does not have to
+          scroll") -- it used to sit at the bottom of the scenario sidebar, below the full
+          list of scenarios and the Declare-outage form, so using it meant scrolling down
+          past all of that first. Admin-only, same reasoning as before (§16.2/routers/
+          scenarios.py): wipes EVERY tenant's incidents/actions/audit log at once. */}
+      {isAdmin && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+          <button
+            className="btn"
+            disabled={resetting}
+            onClick={reset}
+            style={{ color: "var(--red)" }}
+          >
+            {resetting ? "Resetting…" : "Reset demo data (clear all incidents)"}
+          </button>
+        </div>
+      )}
       <p style={{ color: "#6b7280", fontSize: 13, margin: "0 0 16px" }}>
         For demo/testing only — injects a simulated network/SIM event, exactly as if it had
         arrived from Telstra or Cisco in production. Select one to preview its devices, then
@@ -265,20 +283,6 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
               {declaringOutage ? "Declaring…" : "Declare outage"}
             </button>
           </form>
-
-          {/* Admin-only (2026-11-25 fix): this wipes EVERY tenant's incidents/actions/
-              audit log at once -- there's no per-tenant version of it to offer, and the
-              API itself now 403s a tenant login that tries anyway (routers/scenarios.py). */}
-          {isAdmin && (
-            <button
-              className="btn"
-              disabled={resetting}
-              onClick={reset}
-              style={{ display: "block", width: "100%", textAlign: "left", marginTop: 12, color: "var(--red)" }}
-            >
-              {resetting ? "Resetting…" : "Reset demo data (clear all incidents)"}
-            </button>
-          )}
         </div>
 
         <div className="split-main">
