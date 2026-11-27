@@ -82,13 +82,25 @@ export default function StatsTileBody({ devices, incidents, onSelectIncident, on
             );
           }
           const data = countIncidentsBy(distribution, matched, devices);
+          const hasIncidents = matched.length > 0;
+          // Same "only look clickable when there's something to click" treatment as the
+          // plain-number StatTile view (2026-11-28 feedback) -- a 0 here has nothing to
+          // filter down to either.
           return (
             <div
               key={cat.key}
               className="stat-tile"
               style={selected ? { outline: "2px solid var(--accent)" } : undefined}
             >
-              <div className="label" style={{ marginBottom: 6, cursor: "pointer" }} onClick={toggle}>
+              <div
+                className="label"
+                style={{
+                  marginBottom: 6, cursor: hasIncidents ? "pointer" : "default",
+                  color: hasIncidents ? "var(--accent)" : undefined,
+                  textDecoration: hasIncidents ? "underline" : undefined,
+                }}
+                onClick={hasIncidents ? toggle : undefined}
+              >
                 {cat.label} ({matched.length})
               </div>
               <Breakdown data={data} />

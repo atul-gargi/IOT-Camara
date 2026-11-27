@@ -45,6 +45,12 @@ export default function StatTile({ value, label, incidents, onSelectIncident, on
     if (hasIncidents) setOpen((o) => !o);
   }
 
+  // A stat sitting at 0 has nothing to show/filter down to, so it shouldn't LOOK clickable
+  // either (2026-11-28 feedback: "the stats numbers if no 0, should show as clickable links
+  // else User might not even know that") -- a non-zero number now renders as an actual
+  // link (underlined, accent-colored), while a 0 stays plain, muted text with no click
+  // handler at all, so the two are visually and functionally distinct instead of every
+  // number looking identically "clickable" regardless of whether anything happens.
   return (
     <div
       ref={containerRef}
@@ -53,13 +59,23 @@ export default function StatTile({ value, label, incidents, onSelectIncident, on
     >
       <div
         className="value"
-        onClick={handleToggle}
-        title="Click to filter the Map and tiles below by this"
-        style={{ cursor: "pointer", color: selected ? "var(--accent)" : undefined }}
+        onClick={hasIncidents ? handleToggle : undefined}
+        title={hasIncidents ? "Click to filter the Map and tiles below by this" : undefined}
+        style={
+          hasIncidents
+            ? { cursor: "pointer", color: "var(--accent)", textDecoration: "underline" }
+            : { cursor: "default", color: "#9ca3af" }
+        }
       >
         {value}
       </div>
-      <div className="label" onClick={handleToggle} style={{ cursor: "pointer" }}>{label}</div>
+      <div
+        className="label"
+        onClick={hasIncidents ? handleToggle : undefined}
+        style={{ cursor: hasIncidents ? "pointer" : "default" }}
+      >
+        {label}
+      </div>
 
       {open && hasIncidents && (
         <div
