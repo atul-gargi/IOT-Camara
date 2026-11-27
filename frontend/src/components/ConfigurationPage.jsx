@@ -110,15 +110,31 @@ export default function ConfigurationPage() {
         </div>
       )}
       <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
-        {Object.entries(metadata.signals).map(([k, desc]) => (
-          <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
-            <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
-            <span style={{ color: "#6b7280" }}>
-              {desc}
-              <ApiBadge api={metadata.apis?.[k]} />
-            </span>
-          </div>
-        ))}
+        {Object.entries(metadata.signals).map(([k, desc]) => {
+          const howMeasured = metadata.how_measured?.[k];
+          return (
+            <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
+              <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
+              <span style={{ color: "#6b7280" }}>
+                {desc}
+                <ApiBadge api={metadata.apis?.[k]} />
+                {/* Expandable plain-language explanation (2026-11-28 feature request:
+                    "prepare an expandable Description for user to understand each
+                    Signal, how is it measured by including other inputs and not just
+                    APIs") -- collapsed by default so the signal list stays scannable;
+                    text itself is written for an end user, no code/function names. */}
+                {howMeasured && (
+                  <details style={{ marginTop: 4 }}>
+                    <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--accent)" }}>
+                      How is this measured?
+                    </summary>
+                    <p style={{ margin: "4px 0 0", fontSize: 12 }}>{howMeasured}</p>
+                  </details>
+                )}
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       {/* Separate from Signals on purpose (2026-11-26 feedback: "Should Trigger be also

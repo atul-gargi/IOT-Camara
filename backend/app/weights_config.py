@@ -64,6 +64,22 @@ METADATA = {
             "rationale": "Usage anomaly is the hypothesis itself; it only applies when the network location check agrees (otherwise location-identity-inconsistency is the better explanation).",
         },
     },
+    # Plain-language "how is this actually measured" text for the Configuration page's
+    # expandable per-signal description (2026-11-28 feature request: "prepare an
+    # expandable Description for user to understand each Signal, how is it measured by
+    # including other inputs and not just APIs. No need to provide code level details") --
+    # deliberately written in terms of what data goes in and how it's combined, with no
+    # function/file/code references, for an end user deciding whether to trust a weight.
+    "how_measured": {
+        "O": "Compares the device's own registered service area against the geographic area Telstra's outage report covers. When Telstra's report includes an actual outage boundary, this is a real overlap calculation: what percentage of the device's area falls inside that boundary. When the report doesn't include a boundary (not every outage type carries one), this falls back to a simpler check instead: whether the device's suburb matches the outage's suburb -- a full match counts as fully overlapping, anything else as no overlap at all.",
+        "TimeMatch": "A straightforward yes/no check: was there an outage already active, according to Telstra's report, at the moment this device's connectivity actually dropped? If so, this is a full match; if the device went dark with no active outage on record, it isn't.",
+        "V": "Telstra's own network-side measurement of where the device really is, checked against the device's registered service area -- not anything the device itself reports. The result comes back as a clear match, a clear mismatch, or a partial match with its own percentage; a partial result is converted here so that a bigger mismatch produces a higher score.",
+        "U": "Compares the SIM's actual data usage this billing cycle against its own normal baseline, both supplied by the Cisco platform. A usage spike well above baseline, or usage dropping to zero, pushes this score up; a change in roaming status (e.g. normally local, now showing as roaming) adds a smaller additional amount on top of that.",
+        "P": "A diagnostic text message is sent to the device specifically to test whether it can still be reached at all. A failed delivery scores this high; a successful delivery scores it at zero. When no such ping was attempted for a given incident, this is left out of the score entirely rather than assumed either way.",
+        "S": "Only meaningful for devices that are supposed to stay in one place, never for vehicles or other moving assets. Continuum keeps its own record of where a device's network position was last measured, and compares each new network reading against that stored record: if the two readings still substantially overlap, the device is treated as having stayed put; if they've diverged, as having moved. For a moving asset this comparison doesn't mean anything, so it's left out of the score entirely rather than ever being guessed.",
+        "G": "The device or its app reports its own GPS position, which is compared against whatever Telstra's network separately measured for that same device around the same time (or, if no network reading was taken, against the device's registered service area instead). The more the two positions disagree, the higher this score. Only used at all when a GPS reading actually happens to be available for that incident.",
+        "Z": "Looks at how much of the SIM's total data usage for the cycle is concentrated in one particular network zone, and whether that's a zone the device is actually registered to operate in. A large share of total usage sitting in a zone the device shouldn't be in pushes this score up; usage sitting in the device's own expected zone doesn't count against it at all. Only used when this particular zone breakdown is actually checked for an incident.",
+    },
     # Which real-world API actually produces each signal, and who can see it (2026-11-26
     # feature request: list the APIs in use on the Configuration page, and distinguish
     # Telstra's own access -- Telstra CAMARA + Cisco IoT Control Center (Jasper) APIs only,
