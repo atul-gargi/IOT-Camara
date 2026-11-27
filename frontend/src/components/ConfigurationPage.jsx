@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 
 // Shared provider badge for an API entry, used by both the scored-signal list and the
@@ -23,6 +23,60 @@ function ApiBadge({ api }) {
       </span>
       <span style={{ fontSize: 11, fontStyle: "italic" }}>{api.api}</span>
     </div>
+  );
+}
+
+// Info icon + click-triggered popup, replacing the earlier <details> "How is this
+// measured?" expandable (2026-11-28 feedback: "Instead of 'How is this measured', use an
+// Icon for User to click and see in pop-up which clears is user clicks again or
+// elsewhere") -- same click-to-open/click-again-or-outside-to-close pattern already used
+// for the Dashboard's stat-tile incident lists (StatTile.jsx), so this behaves
+// consistently with the rest of the app rather than introducing a second convention.
+function InfoPopup({ text }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutsideClick(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [open]);
+
+  if (!text) return null;
+
+  return (
+    <span ref={containerRef} style={{ position: "relative", display: "inline-block", marginLeft: 6 }}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title="How is this measured?"
+        aria-label="How is this measured?"
+        style={{
+          cursor: "pointer", border: "1px solid var(--border)", background: "white",
+          color: "var(--accent)", borderRadius: "50%", width: 16, height: 16,
+          fontSize: 11, lineHeight: "14px", padding: 0, fontStyle: "italic", fontWeight: 700,
+        }}
+      >
+        i
+      </button>
+      {open && (
+        <div
+          style={{
+            position: "absolute", left: 0, top: "100%", zIndex: 2000, marginTop: 4,
+            background: "white", border: "1px solid var(--border)", borderRadius: 8,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.12)", width: 320, maxHeight: 280, overflowY: "auto",
+            padding: 10, textAlign: "left", fontSize: 12, fontWeight: 400, fontStyle: "normal", color: "#374151",
+          }}
+        >
+          {text}
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -110,31 +164,16 @@ export default function ConfigurationPage() {
         </div>
       )}
       <div className="evidence-grid" style={{ gridTemplateColumns: "1fr", marginBottom: 20 }}>
-        {Object.entries(metadata.signals).map(([k, desc]) => {
-          const howMeasured = metadata.how_measured?.[k];
-          return (
-            <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
-              <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
-              <span style={{ color: "#6b7280" }}>
-                {desc}
-                <ApiBadge api={metadata.apis?.[k]} />
-                {/* Expandable plain-language explanation (2026-11-28 feature request:
-                    "prepare an expandable Description for user to understand each
-                    Signal, how is it measured by including other inputs and not just
-                    APIs") -- collapsed by default so the signal list stays scannable;
-                    text itself is written for an end user, no code/function names. */}
-                {howMeasured && (
-                  <details style={{ marginTop: 4 }}>
-                    <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--accent)" }}>
-                      How is this measured?
-                    </summary>
-                    <p style={{ margin: "4px 0 0", fontSize: 12 }}>{howMeasured}</p>
-                  </details>
-                )}
-              </span>
-            </div>
-          );
-        })}
+        {Object.entries(metadata.signals).map(([k, desc]) => (
+          <div key={k} style={{ display: "flex", gap: 10, padding: "4px 0", alignItems: "baseline" }}>
+            <strong style={{ width: 70, flexShrink: 0 }}>{k}</strong>
+            <span style={{ color: "#6b7280" }}>
+              {desc}
+              <InfoPopup text={metadata.how_measured?.[k]} />
+              <ApiBadge api={metadata.apis?.[k]} />
+            </span>
+          </div>
+        ))}
       </div>
 
       {/* Separate from Signals on purpose (2026-11-26 feedback: "Should Trigger be also
