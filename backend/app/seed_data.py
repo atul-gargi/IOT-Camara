@@ -120,7 +120,7 @@ DEVICES = [
     # already applies to its own safety-critical asset.
     dict(
         iccid="ICCID-MELSYD-0011", msisdn="+61411000011", session_ip="10.20.1.1",
-        customer_id="CUST-LOGISTICS-07", industry="freight-logistics", vendor="Fleet Complete",
+        customer_id="CUST-LOGISTICS-07", industry="cold-chain-logistics", vendor="Fleet Complete",
         asset_name="Cold-Chain Truck - Melbourne-Sydney Run (Medical Supply)", asset_type="truck",
         suburb="Melbourne", state="VIC", postcode="3000",
         expected_geofence=json.dumps({"type": "circle", "lat": -37.8136, "lon": 144.9631, "radius_m": 300}),
