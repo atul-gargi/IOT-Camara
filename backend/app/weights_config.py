@@ -146,7 +146,20 @@ def get_weights(session, owner: str | None = None) -> dict:
     row = session.query(WeightConfig).filter_by(owner=owner).first()
     if row is None:
         return json.loads(json.dumps(DEFAULT_WEIGHTS))  # deep copy
-    return json.loads(row.config_json)
+    stored = json.loads(row.config_json)
+    # Merge onto a fresh copy of the defaults rather than returning `stored` as-is: a row
+    # saved before a new weight key existed (e.g. "Z", added 2026-11-26) would otherwise
+    # come back missing that key forever, since nothing here ever migrates an old row --
+    # and triage.py indexes these dicts directly (w["Z"]), so a missing key is a 500, not
+    # a silently-wrong score. New keys fall back to their default; anything the row already
+    # has (including a deliberate 0) wins.
+    merged = json.loads(json.dumps(DEFAULT_WEIGHTS))
+    for key, value in stored.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key].update(value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def save_weights(session, new_weights: dict, owner: str | None = None) -> dict:
@@ -163,12 +176,12 @@ def save_weights(session, new_weights: dict, owner: str | None = None) -> dict:
 
 _REQUIRED_KEYS = {
     "outage-caused": {"O", "TimeMatch", "U_inv"},
-    "location-identity-inconsistency": {"V", "U", "G"},
+    "location-identity-inconsistency": {"V", "U", "G", "Z"},
     "device-fault": {"P", "O_inv", "S"},
     "anomalous-usage": {"U", "V_inv"},
 }
 _THRESHOLD_KEYS = {"outage-caused", "location-identity-inconsistency", "device-fault", "anomalous-usage"}
-_CORROBORATION_KEYS = {"V", "U", "G"}
+_CORROBORATION_KEYS = {"V", "U", "G", "Z"}
 
 
 def _validate(weights: dict):
