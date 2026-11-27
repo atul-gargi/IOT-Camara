@@ -324,7 +324,7 @@ function buildActivePath(route, detourRoute, rerouted) {
   return [...before, ...detourRoute, ...after];
 }
 
-export default function JourneyPage({ onSelectIncident, active, resetToken, onBack }) {
+export default function JourneyPage({ onSelectIncident, active, resetToken, onBack, onChanged }) {
   const [journeyName, setJourneyName] = useState(null);
   const [journeyInfo, setJourneyInfo] = useState(null); // start_journey response (route/legs/leg-2 incident)
   const [extraIncidents, setExtraIncidents] = useState([]); // all lazily-triggered legs (1, 3, 4)
@@ -467,7 +467,15 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
       );
       setExtraIncidents(updated.filter(Boolean));
     }
-  }, [journeyName, extraIncidents]);
+    // 2026-11-28 bug report: "Action Register logs new actions which are cleared from
+    // simulation [but] Menu item status for Dot is not automatically updated" -- this
+    // refresh only ever re-fetched JourneyPage's OWN local journey/incident state, never
+    // App.jsx's top-level `incidents` (the only thing the sidebar's pending-action dot and
+    // Alerts dot are computed from), which otherwise only re-fetches on a tab switch. Every
+    // approve/reject inside Fleet Pulse now also refreshes that top-level state in the same
+    // beat, not just its own local view of it.
+    onChanged?.();
+  }, [journeyName, extraIncidents, onChanged]);
 
   async function handleStart() {
     setLoading(true);
@@ -533,10 +541,16 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
       }
       triggeringRef.current.add(type);
       api.triggerJourneyLeg(journeyName, type)
-        .then((r) => setExtraIncidents((prev) => [...prev, ...(r.incidents || [])]))
+        .then((r) => {
+          setExtraIncidents((prev) => [...prev, ...(r.incidents || [])]);
+          // Same top-level-state gap as `refresh()` above -- a lazily-triggered leg (3, 4)
+          // creates a brand-new incident/action entirely outside that function, so without
+          // this the sidebar dot wouldn't reflect it until a tab switch either.
+          onChanged?.();
+        })
         .finally(() => { triggeringRef.current.delete(type); });
     }
-  }, [currentKm, journeyInfo, journeyName, incidentForLeg, rerouteDecisionMade]);
+  }, [currentKm, journeyInfo, journeyName, incidentForLeg, rerouteDecisionMade, onChanged]);
 
   // Animation loop: a simulated clock, not real elapsed time (see KM_PER_SECOND) --
   // auto-pauses exactly at the reroute decision point until it's resolved.
@@ -822,6 +836,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
               <option value={1}>1×</option>
               <option value={2}>2×</option>
               <option value={4}>4×</option>
+              <option value={8}>8×</option>
             </select>
           </label>
           <span style={{ fontSize: 12, color: "#6b7280" }}>

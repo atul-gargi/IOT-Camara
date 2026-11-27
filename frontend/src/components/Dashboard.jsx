@@ -129,9 +129,6 @@ export default function Dashboard({ incidents, devices, onSelectIncident, onView
         />
       )}
 
-      {incidents.length === 0 && (
-        <p style={{ color: "#6b7280" }}>No incidents yet — signals will appear here as they arrive.</p>
-      )}
       {incidents.length > 0 && filtered.length === 0 && devicesFiltered.length > 0 && (
         <p style={{ color: "#6b7280" }}>No incidents yet for the devices matching these filters.</p>
       )}

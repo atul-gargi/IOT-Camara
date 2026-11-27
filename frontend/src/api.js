@@ -122,4 +122,6 @@ export const api = {
   approveAction: (id, operator, reason) => postJson(`/actions/${id}/approve`, { operator, reason }),
   rejectAction: (id, operator, reason) => postJson(`/actions/${id}/reject`, { operator, reason }),
   overrideAction: (id, operator, reason) => postJson(`/actions/${id}/override`, { operator, reason }),
+  listDismissedAlerts: () => request("/alerts/dismissed"),
+  dismissAlerts: (incidentIds) => postJson("/alerts/dismiss", { incident_ids: incidentIds }),
 };

@@ -124,6 +124,27 @@ class WeightConfig(Base):
     config_json = Column(Text)
 
 
+class AlertDismissal(Base):
+    """Which Alerts a login has cleared (2026-11-28 feature request: a device whose status
+    just got worse -- impacted by an outage, or otherwise degraded -- but has no action
+    currently pending-approval has nothing else surfacing it: it's not in Action Register
+    (nothing to decide) and easy to miss in the Dashboard's aggregate stats. The Alerts page
+    lists exactly these, and a cleared one needs to STAY cleared across a refresh/tab-switch,
+    so it's persisted here rather than only in frontend state -- but clearing an alert never
+    touches the underlying incident, so this is purely a per-login "seen it" marker, not a
+    real state change (contrast with resolve_incident, which IS one).
+
+    Scoped by `owner` the same way WeightConfig is (NULL = the one shared Admin/
+    NationalFreight view; a self-serve dNNN login gets its own independent set) -- clearing
+    an alert under one login should never hide it from another login looking at the same
+    shared device fleet."""
+    __tablename__ = "alert_dismissals"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    incident_id = Column(Integer, ForeignKey("incidents.id"), index=True)
+    owner = Column(String, nullable=True, index=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     id = Column(Integer, primary_key=True, autoincrement=True)

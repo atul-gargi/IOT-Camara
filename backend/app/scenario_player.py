@@ -12,7 +12,7 @@ import os
 from app.adapters import telstra_adapter, cisco_adapter
 from app import geo, triage, action_executor, weights_config
 from app.config import SCENARIOS_DIR
-from app.db import Action, AuditLog, Device, Incident, get_session
+from app.db import Action, AlertDismissal, AuditLog, Device, Incident, get_session
 
 
 def list_scenarios() -> list[str]:
@@ -577,6 +577,7 @@ def reset_demo_data(owner: str | None = None) -> dict:
                 if owned_incident_ids else 0
             )
             deleted_incidents = session.query(Incident).filter_by(owner=owner).delete(synchronize_session=False)
+            session.query(AlertDismissal).filter_by(owner=owner).delete(synchronize_session=False)
             session.commit()
             return {
                 "incidents_deleted": deleted_incidents,
@@ -587,6 +588,7 @@ def reset_demo_data(owner: str | None = None) -> dict:
         deleted_audit = session.query(AuditLog).delete()
         deleted_actions = session.query(Action).delete()
         deleted_incidents = session.query(Incident).delete()
+        session.query(AlertDismissal).delete()
         reset_devices = (
             session.query(Device)
             .filter(Device.last_known_lat.isnot(None))

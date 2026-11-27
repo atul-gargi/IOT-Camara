@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import Sidebar from "./components/Sidebar.jsx";
 import Dashboard from "./components/Dashboard.jsx";
+import AlertsPage from "./components/AlertsPage.jsx";
+import { computeAlerts, loadSeenAlertIds, saveSeenAlertIds } from "./alerts.js";
 import ActionRegisterPage from "./components/ActionRegisterPage.jsx";
 import DiagnosticsPage from "./components/DiagnosticsPage.jsx";
 import JourneyPage from "./components/JourneyPage.jsx";
@@ -28,6 +30,7 @@ function loadSession() {
 
 const PAGE_TITLE = {
   dashboard: "Dashboard",
+  alerts: "Alerts",
   actions: "Action Register",
   diagnostics: "Diagnostics",
   journey: "Fleet Pulse",
@@ -57,6 +60,14 @@ export default function App() {
   const [devices, setDevices] = useState([]);
   const [scenarios, setScenarios] = useState([]);
   const [auditLog, setAuditLog] = useState([]);
+  // Alerts (2026-11-28 feature request) -- which incident ids THIS login has already
+  // cleared, fetched alongside everything else in `refresh()` so the sidebar badge count
+  // stays accurate even when AlertsPage itself isn't the page currently mounted.
+  const [dismissedAlertIds, setDismissedAlertIds] = useState(new Set());
+  // Which alert ids this browser has already seen by opening the Alerts page -- see
+  // alerts.js's loadSeenAlertIds docstring. Loaded synchronously at mount so the very first
+  // render doesn't flash a badge for alerts already seen in an earlier session.
+  const [seenAlertIds, setSeenAlertIds] = useState(loadSeenAlertIds);
   const [tenants, setTenants] = useState([]);
   const [tenant, setTenantState] = useState(api.getTenant());
   const [error, setError] = useState(null);
@@ -159,20 +170,67 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [inc, dev, scn, audit] = await Promise.all([
+      const [inc, dev, scn, audit, dismissed] = await Promise.all([
         api.listIncidents(),
         api.listDevices(),
         api.listScenarios(),
         api.listAuditLog(),
+        api.listDismissedAlerts(),
       ]);
       setIncidents(inc.incidents);
       setDevices(dev.devices);
       setScenarios(scn.scenarios);
       setAuditLog(audit.audit_log);
+      setDismissedAlertIds(new Set(dismissed.incident_ids));
       setError(null);
     } catch (e) {
       setError(e.message);
     }
+  }, []);
+
+  // Active (not-dismissed) alerts, shared with AlertsPage.jsx's own list so the two never
+  // disagree (same computeAlerts() call both places). The sidebar badge itself only counts
+  // the UNSEEN subset of these (below) -- "Whenever there is a new Alert and if user has
+  // not visited the page yet, indicate on Menu. Once user has visited the page, remove the
+  // indicator" (2026-11-28) -- so clearing nothing but simply looking at the page already
+  // makes the badge go away, and it comes back only once a genuinely NEW alert appears.
+  const activeAlerts = computeAlerts(devices, incidents).filter((a) => !dismissedAlertIds.has(a.incident.id));
+  const alertCount = activeAlerts.filter((a) => !seenAlertIds.has(a.incident.id)).length;
+
+  // Marks every currently-active alert as seen the moment this login is actually looking
+  // at the Alerts page -- re-running on every `incidents`/`devices` change while already on
+  // that page too, so an alert that appears WHILE the page is open doesn't leave a phantom
+  // badge the instant the user clicks away.
+  useEffect(() => {
+    if (page !== "alerts" || activeAlerts.length === 0) return;
+    setSeenAlertIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const a of activeAlerts) {
+        if (!next.has(a.incident.id)) {
+          next.add(a.incident.id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      saveSeenAlertIds(next);
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, devices, incidents, dismissedAlertIds]);
+
+  // Sidebar dot (2026-11-28 feature request: "Whenever there is pending action, indicate
+  // with a dot ... so that user is aware something is awaiting attention") -- counts every
+  // action across every incident still sitting at pending-approval, the exact same
+  // definition Action Register itself uses for its own queue.
+  const pendingActionCount = incidents.reduce(
+    (count, i) => count + (i.actions?.filter((a) => a.status === "pending-approval").length || 0),
+    0
+  );
+
+  const dismissAlerts = useCallback(async (incidentIds) => {
+    const result = await api.dismissAlerts(incidentIds);
+    setDismissedAlertIds(new Set(result.incident_ids));
   }, []);
 
   useEffect(() => {
@@ -249,7 +307,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar page={page} setPage={handleSidebarNav} />
+      <Sidebar page={page} setPage={handleSidebarNav} alertCount={alertCount} pendingActionCount={pendingActionCount} />
       <div className="main">
         <div className="top-bar">
           <h2 style={{ margin: 0 }}>{PAGE_TITLE[page]}</h2>
@@ -292,6 +350,18 @@ export default function App() {
             onViewDeviceRegistry={goToDeviceRow}
           />
         )}
+        {page === "alerts" && (
+          <AlertsPage
+            devices={devices}
+            incidents={incidents}
+            dismissedIds={dismissedAlertIds}
+            onDismiss={dismissAlerts}
+            onViewMap={goToDevice}
+            onViewDiagnostics={goToIncident}
+            onViewActionRegister={goToActionRegister}
+            onViewDeviceRegistry={goToDeviceRow}
+          />
+        )}
         {page === "actions" && (
           <ActionRegisterPage
             incidents={incidents}
@@ -331,6 +401,7 @@ export default function App() {
             active={page === "journey"}
             resetToken={journeyResetToken}
             onBack={() => navigate("simulators")}
+            onChanged={refresh}
           />
         </div>
         {/* Kept mounted (hidden via CSS) rather than conditionally rendered, same reason
