@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { SCENARIO_META } from "../scenarioMeta.js";
 import MapView from "./MapView.jsx";
 import IncidentSummaryCard from "./IncidentSummaryCard.jsx";
+import { deviceStatus, latestIncidentForDevice } from "../deviceStatus.js";
 
 // Replaces the old top-bar "Simulate incoming signal" dropdown with a real page
 // (2026-11-24 feature request) -- a device owner doesn't normally need this (signals
@@ -36,6 +37,7 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
   const [outageState, setOutageState] = useState("");
   const [outageMessage, setOutageMessage] = useState(null);
   const [declaringOutage, setDeclaringOutage] = useState(false);
+  const [clearingOutage, setClearingOutage] = useState(false);
   // Which devices each FIXED scenario would touch, fetched once up front (only 8 of
   // them) so every button can be disabled/enabled immediately on render rather than only
   // after it's clicked (2026-11-25 feature request: "disable Simulator scenarios which
@@ -91,6 +93,18 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
     return incidents.filter((i) => i.scenario === selectedScenario);
   }, [incidents, selectedScenario]);
 
+  // "Clear outage" (2026-11-28 feature request): the custom-outage path has no
+  // `restoration` config the way a fixed scenario JSON can (it's a live, user-typed
+  // suburb, not a pre-authored script), so a custom outage otherwise sits "escalated"
+  // forever with no way to simulate it actually clearing. Only TOP-LEVEL incidents
+  // (group_incident_id == null -- either a standalone device incident, or a correlated
+  // parent) are resolved directly; resolving a parent cascades to its members itself
+  // (scenario_player.py's `_do_resolve`), so a member is never resolved a second time here.
+  const unresolvedCustomOutageIncidents = useMemo(() => {
+    if (!selectedScenario?.startsWith("custom_outage_")) return [];
+    return scenarioIncidents.filter((i) => i.group_incident_id == null && i.status !== "resolved");
+  }, [selectedScenario, scenarioIncidents]);
+
   // Devices to show on the map: the scenario's own fixed device list (previewed before
   // ever running it) PLUS whichever devices its past incidents actually touched (covers
   // the custom-outage case, which has no fixed device list to preview -- its matched
@@ -102,6 +116,18 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
   const mapDevices = useMemo(
     () => devices.filter((d) => mapDeviceIccids.includes(d.iccid)),
     [devices, mapDeviceIccids]
+  );
+
+  // Real per-device outcome, read the same way Device Register/Dashboard/Map already do
+  // (2026-11-28 bug report: the Submit caption used to just say "status shown is whatever
+  // it currently is" -- a static disclaimer that never actually told the user what
+  // happened -- instead of the scenario's actual result, and never updated after a run).
+  const mapDeviceStatuses = useMemo(
+    () => mapDevices.map((d) => ({
+      name: d.asset_name,
+      ...deviceStatus(latestIncidentForDevice(d.iccid, incidents), incidents),
+    })),
+    [mapDevices, incidents]
   );
 
   // Selecting a FIXED scenario just previews it -- fetches its device list so the map can
@@ -162,6 +188,18 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
       await focusFirstAffectedDevice(result);
     } finally {
       setDeclaringOutage(false);
+    }
+  }
+
+  async function clearOutage() {
+    if (!unresolvedCustomOutageIncidents.length) return;
+    setClearingOutage(true);
+    try {
+      await Promise.all(unresolvedCustomOutageIncidents.map((i) => api.resolveIncident(i.id)));
+      setOutageMessage(null);
+      await onChanged();
+    } finally {
+      setClearingOutage(false);
     }
   }
 
@@ -282,6 +320,20 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
             <button className="btn" type="submit" disabled={declaringOutage || !outageSuburb.trim()}>
               {declaringOutage ? "Declaring…" : "Declare outage"}
             </button>
+            {/* Only appears once there's an actual active custom outage to clear --
+                simulates connectivity being restored (2026-11-28 feature request), the one
+                thing the custom-outage path has no scripted "restoration" for. */}
+            {unresolvedCustomOutageIncidents.length > 0 && (
+              <button
+                className="btn"
+                type="button"
+                style={{ marginLeft: 8 }}
+                disabled={clearingOutage}
+                onClick={clearOutage}
+              >
+                {clearingOutage ? "Clearing…" : "Clear outage"}
+              </button>
+            )}
           </form>
         </div>
 
@@ -300,10 +352,22 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
               <button className="btn primary" onClick={submitScenario} disabled={submitting || previewLoading}>
                 {submitting ? "Running…" : "Submit — run this scenario"}
               </button>
-              <span style={{ marginLeft: 10, fontSize: 12, color: "#6b7280" }}>
-                {previewLoading
-                  ? "Loading preview…"
-                  : `Previewing ${mapDeviceIccids.length} device${mapDeviceIccids.length === 1 ? "" : "s"} — status shown is whatever it currently is.`}
+              <span style={{ marginLeft: 10, fontSize: 12 }}>
+                {previewLoading ? (
+                  <span style={{ color: "#6b7280" }}>Loading preview…</span>
+                ) : scenarioIncidents.length === 0 ? (
+                  <span style={{ color: "#6b7280" }}>
+                    Previewing {mapDeviceIccids.length} device{mapDeviceIccids.length === 1 ? "" : "s"} — not run yet.
+                  </span>
+                ) : (
+                  mapDeviceStatuses.map((s, i) => (
+                    <span key={i} style={{ marginRight: 10 }}>
+                      {i > 0 && <span style={{ color: "#6b7280" }}>· </span>}
+                      <span style={{ color: "#6b7280" }}>{s.name}: </span>
+                      <span style={{ color: s.color, fontWeight: 600 }}>{s.label}</span>
+                    </span>
+                  ))
+                )}
               </span>
             </div>
           )}
