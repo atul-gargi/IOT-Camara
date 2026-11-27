@@ -53,7 +53,7 @@ METADATA = {
         },
         "location-identity-inconsistency": {
             "formula": "V*V_w + U*U_w + G*G_w + Z*Z_w (G, Z only when available)",
-            "rationale": "Telstra's network check leads, since it's measured independently of anything on the device. Cisco's usage signal corroborates from a separate vendor. When the device's own GPS is available too, a GPS reading that disagrees with Telstra's network measurement adds further weight. When a per-zone usage breakdown is available too, usage concentrated in an unexpected zone adds further weight again -- the SIM's own traffic pattern saying it's active somewhere other than where it's registered. This never proves theft or tampering on its own -- a genuine route change or a stale location record can look the same -- so this classification never auto-suspends a SIM; a human always decides.",
+            "rationale": "Telstra's network check leads, since it's measured independently of anything on the device. Cisco's usage signal corroborates from a separate vendor. When the device's own GPS is available too, a GPS reading that disagrees with Telstra's network measurement adds further weight. When a per-zone usage breakdown is available too, usage concentrated in an unexpected zone adds further weight again -- the SIM's own traffic pattern saying it's active somewhere other than where it's registered. This never proves theft or tampering on its own -- a genuine route change or a stale location record can look the same.",
         },
         "device-fault": {
             "formula": "P*P_w + (100-O)*O_inv_w + S*S_w",
