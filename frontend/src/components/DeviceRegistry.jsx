@@ -68,7 +68,7 @@ export default function DeviceRegistry({ devices, incidents, isAdmin, onSelectDe
         <thead>
           <tr>
             <th></th>
-            <th></th>
+            <th>Map</th>
             <SortableTh label="ICCID" sortKeyName="iccid" table={table} />
             <SortableTh label="MSISDN" sortKeyName="msisdn" table={table} />
             <SortableTh label="Asset" sortKeyName="asset_name" table={table} />
@@ -93,14 +93,23 @@ export default function DeviceRegistry({ devices, incidents, isAdmin, onSelectDe
               <td style={{ borderLeft: `3px solid ${PRIORITY_ROW_COLOR[priority] || "transparent"}`, padding: 0, width: 0 }}
                   title={PRIORITY_ROW_LABEL[priority] || undefined} />
               <td>
+                {/* 2026-11-28 feedback: "Change 'Show on map' icon as its visible or very
+                    intuitive" -- a bare 📍 in an unlabeled column was easy to miss entirely
+                    (no header naming the column, no visible text on the button itself, and
+                    it used a different icon than the identical "show on map" action
+                    elsewhere in the app -- DeviceLinks.jsx's own quick-nav row). Now uses
+                    the SAME 🗺 icon as that shared component, a visible "Map" text label
+                    (room for it here, unlike DeviceLinks' cramped multi-icon row), a
+                    labeled column header above it, and an accent-colored look so it reads
+                    as a real link rather than a decoration. */}
                 {onSelectDevice && d.expected_geofence?.lat != null && (
                   <button
                     className="btn"
-                    style={{ fontSize: 12, padding: "2px 6px" }}
-                    title="Show on map"
+                    style={{ fontSize: 12, padding: "2px 8px", color: "var(--accent)", borderColor: "var(--accent)", whiteSpace: "nowrap" }}
+                    title="Show this device on the map"
                     onClick={() => onSelectDevice(d.iccid)}
                   >
-                    📍
+                    🗺 Map
                   </button>
                 )}
               </td>

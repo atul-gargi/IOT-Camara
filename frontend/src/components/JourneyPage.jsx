@@ -409,6 +409,14 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
   const rerouteIncident = incidentForLeg("planned_outage_ahead");
   const rerouteAction = rerouteIncident?.actions?.find((a) => a.action_type === "reroute");
   const rerouted = rerouteAction?.status === "executed";
+  // DECIDED (either way), separate from `rerouted` (2026-11-28 feedback: "model all
+  // options for each of 4 events because user can click on anything while trying") --
+  // `rerouted` alone drives the detour POLYLINE (no detour if rejected), but gating legs
+  // 3/4 on it specifically meant clicking "Reject" here silently stalled the whole rest of
+  // the journey with no further scripted path, same backend gate relaxed in
+  // journey_engine.trigger_leg. A rejection is a settled decision, not an unresolved one --
+  // the truck just continues on the original route instead of the detour.
+  const rerouteDecisionMade = rerouteAction?.status === "executed" || rerouteAction?.status === "rejected";
 
   // The unplanned leg's reroute decision (2026-11-21 feature) is a genuine two-way choice
   // -- Reroute or Ignore -- informed by the outage's own ETR, unlike the planned leg's
@@ -490,7 +498,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
     for (const { type, kmField, afterLegExit, requiresRerouted, requiresLegExecuted, leadKm } of LAZY_LEGS) {
       if (triggeringRef.current.has(type)) continue;
       if (incidentForLeg(type)) continue;
-      if (requiresRerouted && !rerouted) continue;
+      if (requiresRerouted && !rerouteDecisionMade) continue;
       if (requiresLegExecuted) {
         const depIncident = incidentForLeg(requiresLegExecuted);
         const depAction = depIncident?.actions?.find((a) => a.action_type === "dispatch_technician");
@@ -510,7 +518,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
         .then((r) => setExtraIncidents((prev) => [...prev, ...(r.incidents || [])]))
         .finally(() => { triggeringRef.current.delete(type); });
     }
-  }, [currentKm, journeyInfo, journeyName, incidentForLeg, rerouted]);
+  }, [currentKm, journeyInfo, journeyName, incidentForLeg, rerouteDecisionMade]);
 
   // Animation loop: a simulated clock, not real elapsed time (see KM_PER_SECOND) --
   // auto-pauses exactly at the reroute decision point until it's resolved.

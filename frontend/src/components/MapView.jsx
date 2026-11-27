@@ -13,6 +13,11 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
   const markersLayerRef = useRef(null);
   const groupLinesLayerRef = useRef(null);
   const markersByIccidRef = useRef({});
+  // Per-device {lat, lon, icon, popupHtml} snapshot + a dedicated non-clustered "spotlight"
+  // marker for "Show on map" -- see the focusDevice effect below for why this doesn't just
+  // reuse the cluster-managed marker in markersByIccidRef.
+  const focusDataByIccidRef = useRef({});
+  const focusMarkerRef = useRef(null);
   // Tracks WHICH devices were last plotted (not just that `devices` changed identity --
   // a plain data refresh with the exact same device set shouldn't yank the user's own
   // pan/zoom back every poll) so the map only auto-fits when the actual set of devices
@@ -76,6 +81,7 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
     markersLayerRef.current.clearLayers();
     groupLinesLayerRef.current.clearLayers();
     markersByIccidRef.current = {};
+    focusDataByIccidRef.current = {};
 
     const deviceByIccid = {};
     for (const d of devices) deviceByIccid[d.iccid] = d;
@@ -120,6 +126,34 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
       shape.addTo(groupLinesLayerRef.current);
     }
 
+    // Two devices registered at the EXACT same lat/lon (e.g. a shared depot/site) crash
+    // leaflet.markercluster's own internal split/merge animation -- confirmed directly:
+    // clicking "Show on map" for one of a coincident pair threw "Cannot use '_leaflet_id'
+    // in undefined" deep inside the library's _mergeSplitClusters, and the cluster was
+    // left permanently un-expandable (no popup, no spiderfy, no way to reach the specific
+    // device) -- 2026-11-28 bug report: "if the count of devices is more than 1, it is not
+    // expandable ... for user to reach to its device." Zooming in can never separate two
+    // points at zero pixel distance from each other, which is exactly the case the
+    // library doesn't handle cleanly. Fix: nudge every repeat of an already-seen point a
+    // few meters away in a small spiral (golden-angle, so repeats fan out legibly rather
+    // than stacking in a line) -- enough to always give the cluster a real, non-zero
+    // distance to resolve at full zoom, invisible at any zoom level a user would actually
+    // look at. Only the MARKER's plotted position is nudged; `lastLat`/`lastLon` below
+    // (used in the popup's own "Last location" text) stay the true, unnudged reading.
+    const seenPointCounts = new Map();
+    function jitteredMarkerPosition(lat, lon) {
+      const key = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+      const n = seenPointCounts.get(key) || 0;
+      seenPointCounts.set(key, n + 1);
+      if (n === 0) return [lat, lon];
+      const angle = n * 137.50776; // golden angle, degrees -- spreads repeats apart evenly
+      const radiusDeg = 0.00015 * Math.sqrt(n); // ~15-20m at this latitude scale
+      const rad = (angle * Math.PI) / 180;
+      const latOffset = radiusDeg * Math.cos(rad);
+      const lonOffset = (radiusDeg * Math.sin(rad)) / Math.cos((lat * Math.PI) / 180);
+      return [lat + latOffset, lon + lonOffset];
+    }
+
     const fitPoints = [];
     for (const d of devices) {
       const geofence = d.expected_geofence;
@@ -143,7 +177,8 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
       const lastUpdate = fmtDateTime(d.last_known_at);
       fitPoints.push([lastLat, lastLon]);
 
-      const marker = L.marker([lastLat, lastLon], {
+      const [markerLat, markerLon] = jitteredMarkerPosition(lastLat, lastLon);
+      const marker = L.marker([markerLat, markerLon], {
         icon: deviceDivIcon(d.asset_type, color, status.kind),
       });
       // Read by the cluster's iconCreateFunction (map-setup effect above) to color a
@@ -183,11 +218,18 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
         popupLines.push(`<div>no incidents yet</div>`);
       }
       popupLines.push(`</div>`);
+      const popupHtml = popupLines.join("");
       // Default Leaflet popup behavior: click the marker to open, click anywhere else
       // on the map (or another marker) to close -- no extra wiring needed for that.
-      marker.bindPopup(popupLines.join(""));
+      marker.bindPopup(popupHtml);
       marker.addTo(markersLayerRef.current);
       markersByIccidRef.current[d.iccid] = marker;
+      // True (unjittered) position + icon + popup HTML, kept separately from the
+      // cluster-managed marker above for "Show on map" to use (see the focusDevice effect
+      // below) -- deliberately NOT the same object as `marker`, since that one lives
+      // inside the cluster group and its visibility depends on clustering state this app
+      // has no reliable control over.
+      focusDataByIccidRef.current[d.iccid] = { lat: lastLat, lon: lastLon, icon: deviceDivIcon(d.asset_type, color, status.kind), popupHtml };
     }
 
     // Auto-fit to whichever devices are actually being shown, but only when that SET
@@ -231,16 +273,52 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
     return () => ro.disconnect();
   }, []);
 
-  // "Show on map" from Device Register (2026-11-21): zoom/pan to a specific device's
-  // marker and open its popup, even if it's currently collapsed inside a cluster --
-  // `zoomToShowLayer` is markercluster's own way of doing that (plain `openPopup()` doesn't
-  // work until the marker is actually un-clustered and visible).
+  // "Show on map" from Device Register/Action Register/Dashboard stats (2026-11-21,
+  // extended 2026-11-28): zoom/pan to a specific device and open its popup, guaranteed,
+  // regardless of clustering state.
+  //
+  // Previously used markercluster's own `zoomToShowLayer` (zoom + `getVisibleParent` +
+  // `spiderfy` against the cluster-managed marker). That turned out unreliable two
+  // different ways, both confirmed directly against this app's own data: (1) it threw a
+  // real exception from inside the library's own `_mergeSplitClusters` for two devices
+  // registered at the identical lat/lon ("not expandable ... for user to reach to its
+  // device", then "Show on map from Action Register and then clicking any number stats,
+  // the Dashboard does not load" -- the SAME uncaught exception firing again on the very
+  // next re-render once the library's internal state was left inconsistent); (2) even
+  // after removing the exact-duplicate-point case (the jitter fix above) and swapping to
+  // a hand-rolled, try/catch-wrapped zoom+spiderfy, it STILL silently failed to resolve a
+  // popup, because Dashboard clears its own filters whenever `focusDevice` changes, which
+  // hands this component a new `devices` array reference even though the underlying fleet
+  // is unchanged -- that alone makes the `[devices, incidents]` effect above rebuild the
+  // ENTIRE cluster-managed marker layer (clearLayers + re-add) right around the same time,
+  // leaving `getVisibleParent` looking at a stale, already-detached marker object.
+  //
+  // Rather than keep chasing the cluster library's own internal timing, this now sidesteps
+  // it completely: a small dedicated marker, added directly to the map (never to the
+  // cluster group), positioned at the device's TRUE (unjittered) location and given the
+  // same icon/popup content a normal marker for it would have. Its visibility never
+  // depends on clustering, spiderfying, or the cluster layer's rebuild timing at all --
+  // there is nothing left to race.
   useEffect(() => {
-    if (!focusDevice || !markersLayerRef.current) return;
-    const marker = markersByIccidRef.current[focusDevice.iccid];
-    if (!marker) return;
-    markersLayerRef.current.zoomToShowLayer(marker, () => marker.openPopup());
-  }, [focusDevice]);
+    if (!focusDevice || !mapRef.current) return;
+    const data = focusDataByIccidRef.current[focusDevice.iccid];
+    if (!data) return;
+    try {
+      if (focusMarkerRef.current) {
+        mapRef.current.removeLayer(focusMarkerRef.current);
+        focusMarkerRef.current = null;
+      }
+      const marker = L.marker([data.lat, data.lon], { icon: data.icon, zIndexOffset: 1000 });
+      marker.bindPopup(data.popupHtml);
+      marker.addTo(mapRef.current);
+      focusMarkerRef.current = marker;
+      mapRef.current.setView([data.lat, data.lon], Math.max(mapRef.current.getZoom(), 15));
+      marker.openPopup();
+    } catch {
+      // Never let a map-library quirk break the rest of the page -- worst case, the
+      // device simply doesn't get spotlighted this time.
+    }
+  }, [focusDevice, devices]);
 
   // No wrapping div around the map container (fix 2026-11-25: "Nothing is showing in Live
   // fleet map") -- an outer <div> here has no explicit height of its own, so when `height`

@@ -306,9 +306,16 @@ def trigger_leg(journey_name: str, leg_type: str, owner: str | None = None) -> d
     (`connectivity_loss_no_outage`, `route_deviation`); see module docstring. Idempotent:
     calling it again once the incident exists just returns the existing one. A leg listed
     in `_REQUIRES_LEG_FIRST` additionally requires that other leg's incident to already
-    exist; a reactive leg additionally requires the leg-2 reroute action to already be
-    `executed` -- the truck can't physically reach either reactive leg's point on the
-    route without having passed that decision."""
+    exist; a reactive leg additionally requires the leg-2 reroute DECISION to have already
+    been made -- approved (`executed`) or rejected -- not merely still pending, since the
+    truck can't physically reach either reactive leg's point on the route without having
+    passed that decision point one way or the other. (2026-11-28 feedback: "model all
+    options for each of 4 events because user can click on anything while trying" -- a
+    REJECTED reroute used to block legs 3/4 forever, an undocumented dead end if a tester
+    clicked anything other than the one scripted happy path; rejecting just means the truck
+    stays on the original route instead of the detour, which legs 3/4 don't care about
+    either way -- they're keyed by km along whichever path is actually active, not by
+    which path that was.)"""
     journey = _load(journey_name)
     leg = next((l for l in journey["legs"] if l["type"] == leg_type), None)
     if leg is None:
@@ -333,9 +340,9 @@ def trigger_leg(journey_name: str, leg_type: str, owner: str | None = None) -> d
             reroute_action = next(
                 (a for a in reroute_incident.actions if a.action_type == "reroute"), None
             ) if reroute_incident else None
-            if reroute_action is None or reroute_action.status != "executed":
+            if reroute_action is None or reroute_action.status not in ("executed", "rejected"):
                 raise ValueError(
-                    f"'{leg_type}' requires the planned-outage reroute to be approved first"
+                    f"'{leg_type}' requires the planned-outage reroute to be decided first"
                 )
             weights = weights_config.get_weights(session, owner)
             incident = _create_reactive_incident(session, journey_name, device, leg, weights, journey["route"], owner)
@@ -370,11 +377,14 @@ def continue_journey(journey_name: str, owner: str | None = None) -> dict:
             return {"status": "awaiting_approval",
                     "message": "the reroute action is still pending human approval"}
         if reroute_action.status == "rejected":
-            # Agreed MVP scope (2026-11-20): only the approved branch is scripted past
-            # this point. A reject is still a real, logged action -- it just doesn't
-            # continue the journey.
-            return {"status": "rejected",
-                    "message": "reroute was rejected -- this journey doesn't script what happens next in that branch yet"}
+            # Was a dead end (agreed MVP scope, 2026-11-20): only the approved branch
+            # continued past this point. Reopened 2026-11-28 ("model all options ...
+            # because user can click on anything while trying") -- a reject is just as
+            # real a decision as an approval, so the journey keeps going on the ORIGINAL
+            # route (no detour) rather than stalling; legs 3/4 are unblocked by
+            # trigger_leg's own gate above, same as the approved branch.
+            return {"status": "continued_without_reroute",
+                    "message": "reroute was rejected -- truck continues on the original route, not the detour"}
         if reroute_action.status != "executed":
             return {"status": "blocked", "message": f"reroute action status is '{reroute_action.status}'"}
         return {"status": "continued"}
