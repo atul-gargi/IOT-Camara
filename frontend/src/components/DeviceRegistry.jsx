@@ -47,7 +47,37 @@ export default function DeviceRegistry({ devices, incidents, isAdmin, onSelectDe
     priority: (r) => r.priority,
   }), []);
 
-  const table = useTable(searched, { accessors });
+  // Fixed-set columns get a dropdown of exactly the values present, rather than free text
+  // (2026-11-28 feedback: "filter should be drop-down where there are fixed set of values
+  // such as Status, Vendor, Type, Mobility, Criticality instead of free text") -- computed
+  // from the full (unfiltered) device/status list so the option list doesn't shrink as
+  // other filters narrow the rows.
+  const distinct = (values) => [...new Set(values.filter((v) => v != null && v !== ""))].sort();
+  const statusOptions = useMemo(
+    () => distinct(searched.map((r) => r.status.label)).map((v) => ({ value: v, label: v })),
+    [searched]
+  );
+  const vendorOptions = useMemo(
+    () => distinct(devices.map((d) => d.vendor)).map((v) => ({ value: v, label: v })),
+    [devices]
+  );
+  const assetTypeOptions = useMemo(
+    () => distinct(devices.map((d) => d.asset_type)).map((v) => ({ value: v, label: v })),
+    [devices]
+  );
+  const mobilityOptions = useMemo(
+    () => distinct(devices.map((d) => d.mobility_type)).map((v) => ({
+      value: v, label: v === "mobile" ? "Mobile" : "Fixed / geo-fenced",
+    })),
+    [devices]
+  );
+  const criticalityOptions = useMemo(
+    () => distinct(devices.map((d) => d.criticality_tier)).map((v) => ({ value: v, label: v })),
+    [devices]
+  );
+
+  const EXACT_COLUMNS = ["status", "vendor", "asset_type", "mobility_type", "criticality_tier"];
+  const table = useTable(searched, { accessors, exactColumns: EXACT_COLUMNS });
   // Highest-priority (needs-action) devices first, then alphabetical, as the default
   // (unsorted) order -- "what would an admin need to act on" (user feedback, 2026-11-21) --
   // any explicit column sort the user picks above overrides this.
@@ -72,14 +102,14 @@ export default function DeviceRegistry({ devices, incidents, isAdmin, onSelectDe
             <SortableTh label="ICCID" sortKeyName="iccid" table={table} />
             <SortableTh label="MSISDN" sortKeyName="msisdn" table={table} />
             <SortableTh label="Asset" sortKeyName="asset_name" table={table} />
-            <SortableTh label="Type" sortKeyName="asset_type" table={table} />
+            <SortableTh label="Type" sortKeyName="asset_type" table={table} filterOptions={assetTypeOptions} />
             {isAdmin && <SortableTh label="Customer" sortKeyName="customer_id" table={table} />}
             <SortableTh label="Industry" sortKeyName="industry" table={table} />
-            <SortableTh label="Vendor" sortKeyName="vendor" table={table} />
+            <SortableTh label="Vendor" sortKeyName="vendor" table={table} filterOptions={vendorOptions} />
             <SortableTh label="Location" sortKeyName="location" table={table} />
-            <SortableTh label="Mobility" sortKeyName="mobility_type" table={table} />
-            <SortableTh label="Criticality" sortKeyName="criticality_tier" table={table} />
-            <SortableTh label="Status" sortKeyName="status" table={table} />
+            <SortableTh label="Mobility" sortKeyName="mobility_type" table={table} filterOptions={mobilityOptions} />
+            <SortableTh label="Criticality" sortKeyName="criticality_tier" table={table} filterOptions={criticalityOptions} />
+            <SortableTh label="Status" sortKeyName="status" table={table} filterOptions={statusOptions} />
             <th>Links</th>
           </tr>
         </thead>

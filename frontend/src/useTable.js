@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 // same "all/one value" filtering a column header can do itself). `accessors` lets a column
 // key map to a derived value (e.g. "priority" reading a computed field, not a raw row prop)
 // instead of always doing `row[key]`.
-export function useTable(rows, { accessors } = {}) {
+export function useTable(rows, { accessors, exactColumns } = {}) {
   const [sortKey, setSortKey] = useState(null);
   const [sortDir, setSortDir] = useState("asc");
   const [columnFilters, setColumnFilters] = useState({});
@@ -36,7 +36,17 @@ export function useTable(rows, { accessors } = {}) {
       if (!value) continue;
       const lower = value.toLowerCase();
       const accessor = accessors?.[key] || ((r) => r[key]);
-      out = out.filter((r) => String(accessor(r) ?? "").toLowerCase().includes(lower));
+      // Dropdown columns (fixed-value-set, e.g. Status/Vendor/Type/Mobility/Criticality)
+      // filter by EXACT match -- a substring "includes" match would wrongly also show rows
+      // whose value merely contains the selected option as a prefix/substring (e.g.
+      // selecting the plain "Flagged -- location/identity mismatch" status would otherwise
+      // also match its "... (correlated outage)" variant). Free-text columns keep the
+      // original substring search.
+      if (exactColumns?.includes(key)) {
+        out = out.filter((r) => String(accessor(r) ?? "").toLowerCase() === lower);
+      } else {
+        out = out.filter((r) => String(accessor(r) ?? "").toLowerCase().includes(lower));
+      }
     }
     if (sortKey) {
       const accessor = accessors?.[sortKey] || ((r) => r[sortKey]);
@@ -52,7 +62,7 @@ export function useTable(rows, { accessors } = {}) {
       if (sortDir === "desc") out.reverse();
     }
     return out;
-  }, [rows, columnFilters, sortKey, sortDir, accessors]);
+  }, [rows, columnFilters, sortKey, sortDir, accessors, exactColumns]);
 
   return {
     rows: sortedFiltered,
