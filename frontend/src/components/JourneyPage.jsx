@@ -107,7 +107,11 @@ const ACTION_DONE_LABEL = {
   suspend_sim: "SIM suspended pending investigation.",
 };
 const ACTION_REJECTED_LABEL = {
-  reroute: "Reroute rejected — truck continues through the outage (not modeled further in this demo).",
+  // Was "... (not modeled further in this demo)" -- stale since 2026-11-28: rejecting the
+  // planned-outage reroute now genuinely continues the journey (legs 3/4 still fire,
+  // journey_engine.trigger_leg's gate accepts a settled reject same as an approval), it
+  // just stays on the original route instead of taking the detour.
+  reroute: "Reroute rejected — truck continues on the original route through the outage.",
   dispatch_technician: "Technician dispatch rejected — no technician sent.",
   // Was "SIM suspension rejected -- no action taken" (read as a denial). "Don't suspend"
   // is a deliberate, equally-legitimate call -- not suspending keeps the asset trackable,
@@ -131,14 +135,18 @@ function actionResultLabel(incident, action) {
     : ACTION_DONE_LABEL[action.action_type] || `${action.action_type} done.`;
 }
 
-// A rejected reroute on the unplanned leg ("Ignore") is a legitimate, fully-scripted
-// outcome, not a dead end like the planned leg's reject branch -- it shouldn't read as a
-// failure (✗, red). A rejected suspend_sim ("Don't suspend") is equally legitimate --
-// widened 2026-11-23 to match priority.js's REJECTED_LABEL_BY_ACTION_TYPE, which already
-// treats every suspend_sim rejection as a neutral, deliberate outcome (grey, not red) on
-// Action Register -- this page was the one place still styling it as a failure.
+// A rejected reroute (either leg) is a legitimate, fully-scripted outcome, not a dead end
+// -- it shouldn't read as a failure (✗, red). Widened 2026-11-28: the planned leg's reject
+// branch used to be the one real dead end in this demo (journey_engine.py's module
+// docstring), so it was deliberately excluded from this list; now that rejecting it also
+// continues the journey (just without the detour), it gets the same neutral treatment the
+// unplanned leg's "Ignore" already had. A rejected suspend_sim ("Don't suspend") is
+// equally legitimate -- widened 2026-11-23 to match priority.js's
+// REJECTED_LABEL_BY_ACTION_TYPE, which already treats every suspend_sim rejection as a
+// neutral, deliberate outcome (grey, not red) on Action Register -- this page was the one
+// place still styling it as a failure.
 function isBenignRejection(incident, action) {
-  if (action.action_type === "reroute" && incident.evidence?.leg === "unplanned_outage_transit") return true;
+  if (action.action_type === "reroute") return true;
   if (action.action_type === "suspend_sim") return true;
   return false;
 }
@@ -264,9 +272,11 @@ const LAZY_LEGS = [
   { type: "planned_outage_ahead", afterLegExit: "unplanned_outage_transit", requiresRerouted: false },
   { type: "connectivity_loss_no_outage", kmField: "at_km", requiresRerouted: true },
   // Route deviation additionally needs leg 3's technician-dispatch decision to have
-  // actually been APPROVED, not merely requested or rejected (user feedback 2026-11-24:
-  // "should not appear until pending action for 3rd is executed") -- `requiresLegExecuted`
-  // checks that leg's dispatch_technician action status directly, below. It also uses no
+  // actually been SETTLED, not merely still pending (user feedback 2026-11-24: "should not
+  // appear until pending action for 3rd is executed"; widened 2026-11-28 to also accept a
+  // rejected dispatch, not only an approved one -- see the effect below) --
+  // `requiresLegExecuted` checks that leg's dispatch_technician action status directly,
+  // below. It also uses no
   // lookahead lead at all (`leadKm: 0`, overriding LEG_LEAD_KM): this journey's own km
   // markers put leg 3's at_km (670) exactly LEG_LEAD_KM (60) before leg 4's at_km (730), so
   // the shared 60km lookahead window was creating leg 4's card the instant the truck
@@ -487,12 +497,20 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
   // an `afterLegExit` leg (the planned outage) instead fires immediately once the
   // referenced leg's incident exists AND the truck has passed that leg's exit_km -- "just
   // cleared it", not "almost at its own point". A `requiresRerouted` leg is skipped until
-  // the reroute is actually executed, matching the backend's own gate
+  // the reroute DECISION has been made, matching the backend's own gate
   // (journey_engine.trigger_leg) -- belt-and-suspenders, since currentKm can't naturally
   // reach a reactive leg's point before then anyway (the animation pauses at the reroute
   // decision point first). A `requiresLegExecuted` leg additionally needs the NAMED leg's
-  // own dispatch_technician action to already be status "executed" (approved) -- not
-  // merely rejected or still pending -- see LAZY_LEGS' route_deviation entry docstring.
+  // own dispatch_technician action to already be SETTLED -- approved ("executed") or
+  // rejected -- not merely still pending.
+  //
+  // Previously required "executed" specifically (2026-11-24 feedback: "should not appear
+  // until pending action for 3rd is executed"), which quietly meant clicking "Don't
+  // dispatch" for leg 3 left leg 4 permanently unreachable -- the same class of dead end
+  // as the planned-outage reroute's reject branch, flagged again 2026-11-28 ("Not
+  // dispatching technician for 3rd event still does not trigger 4th event"). A rejected
+  // dispatch is just as real and settled a decision as an approved one -- the truck keeps
+  // driving either way, so leg 4 should too.
   useEffect(() => {
     if (!journeyInfo) return;
     for (const { type, kmField, afterLegExit, requiresRerouted, requiresLegExecuted, leadKm } of LAZY_LEGS) {
@@ -502,7 +520,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
       if (requiresLegExecuted) {
         const depIncident = incidentForLeg(requiresLegExecuted);
         const depAction = depIncident?.actions?.find((a) => a.action_type === "dispatch_technician");
-        if (depAction?.status !== "executed") continue;
+        if (depAction?.status !== "executed" && depAction?.status !== "rejected") continue;
       }
       if (afterLegExit) {
         const depLeg = journeyInfo.legs.find((l) => l.type === afterLegExit);
@@ -538,7 +556,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
           setPlaying(false);
           setPausedForDecision(true);
         }
-        if (!rerouted && pauseKm != null && next >= pauseKm) {
+        if (!rerouteDecisionMade && pauseKm != null && next >= pauseKm) {
           next = pauseKm;
           setPlaying(false);
           setPausedForDecision(true);
@@ -561,24 +579,33 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       lastTsRef.current = null;
     };
-  }, [playing, speedMultiplier, activePath.length, unplannedPauseKm, pauseKm, faultPauseKm, unplannedDecisionMade, rerouted, faultDecisionMade, maxKm]);
+  }, [playing, speedMultiplier, activePath.length, unplannedPauseKm, pauseKm, faultPauseKm, unplannedDecisionMade, rerouteDecisionMade, faultDecisionMade, maxKm]);
 
   // Auto-resumes the animation once whatever it was paused for gets actually *settled* by
-  // a human -- Approve/Reject on the unplanned leg's reroute-or-ignore choice, Approve on
-  // the planned leg's reroute, or Approve/Reject on the technician-dispatch request (user
-  // feedback 2026-11-21: resuming right after merely clicking "Request technician
-  // dispatch" was wrong -- that's raising the request, not deciding it; the truck should
-  // wait for the real decision). No need to click Play again either way. A rejected
-  // *planned-leg* reroute is deliberately NOT scripted further (MVP scope), so it keeps
-  // the animation paused there -- the unplanned leg and the dispatch decision have no such
-  // restriction, so either Approve or Reject on those resumes movement.
+  // a human -- Approve/Reject on the unplanned leg's reroute-or-ignore choice,
+  // Approve/Reject on the planned leg's reroute, or Approve/Reject on the
+  // technician-dispatch request (user feedback 2026-11-21: resuming right after merely
+  // clicking "Request technician dispatch" was wrong -- that's raising the request, not
+  // deciding it; the truck should wait for the real decision). No need to click Play again
+  // either way.
+  //
+  // Was `rerouted` (executed-only) here, meaning a REJECTED planned-leg reroute never
+  // resumed the animation at all -- the truck sat frozen at that km forever, re-clamped
+  // back to `pauseKm` every single frame by the tick() check above (also fixed, same
+  // condition). 2026-11-28 bug report ("Ignore on Planned Outage reroute still gives
+  // error... [and separately] Not dispatching technician for 3rd event still does not
+  // trigger 4th event") traced back to exactly this: `trigger_leg`'s own gate and the
+  // LAZY_LEGS effect were both already fixed to accept a rejected decision, but the journey
+  // could never actually REACH leg 3/4's km in the first place, since the clock itself
+  // never advanced past leg 2's point after a reject. `rerouteDecisionMade` (settled either
+  // way) fixes the root cause, not just its two downstream symptoms.
   useEffect(() => {
     if (!pausedForDecision) return;
-    if (unplannedDecisionMade || rerouted || faultDecisionMade) {
+    if (unplannedDecisionMade || rerouteDecisionMade || faultDecisionMade) {
       setPausedForDecision(false);
       setPlaying(true);
     }
-  }, [pausedForDecision, unplannedDecisionMade, rerouted, faultDecisionMade]);
+  }, [pausedForDecision, unplannedDecisionMade, rerouteDecisionMade, faultDecisionMade]);
 
   // Map setup (once).
   useEffect(() => {
@@ -686,7 +713,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
 
     const atAPause =
       (!unplannedDecisionMade && unplannedPauseKm != null && currentKm >= unplannedPauseKm) ||
-      (!rerouted && pauseKm != null && currentKm >= pauseKm) ||
+      (!rerouteDecisionMade && pauseKm != null && currentKm >= pauseKm) ||
       (!faultDecisionMade && faultPauseKm != null && currentKm >= faultPauseKm);
     const truckColor = atAPause ? "#b91c1c" : "#0d9488";
     if (pos) {
@@ -697,7 +724,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
         truckMarkerRef.current.setIcon(deviceDivIcon("truck", truckColor, "healthy"));
       }
     }
-  }, [currentKm, activePath, unplannedDecisionMade, unplannedPauseKm, rerouted, pauseKm, faultDecisionMade, faultPauseKm]);
+  }, [currentKm, activePath, unplannedDecisionMade, unplannedPauseKm, rerouteDecisionMade, pauseKm, faultDecisionMade, faultPauseKm]);
 
   // Pushes the truck's current simulated position to the backend so it stops being
   // frozen at whichever leg's km-marker last triggered an incident (fix 2026-11-21 --
@@ -751,7 +778,7 @@ export default function JourneyPage({ onSelectIncident, active, resetToken, onBa
   }, [resetToken, journeyName]);
 
   const atUnplannedDecision = !unplannedDecisionMade && unplannedPauseKm != null && currentKm >= unplannedPauseKm && journeyInfo;
-  const atRerouteDecision = !rerouted && pauseKm != null && currentKm >= pauseKm && journeyInfo;
+  const atRerouteDecision = !rerouteDecisionMade && pauseKm != null && currentKm >= pauseKm && journeyInfo;
   const atTechnicianDecision = !faultDecisionMade && faultPauseKm != null && currentKm >= faultPauseKm && journeyInfo;
   const atDecisionPoint = atUnplannedDecision || atRerouteDecision || atTechnicianDecision;
 
