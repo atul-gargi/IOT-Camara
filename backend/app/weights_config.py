@@ -101,20 +101,21 @@ METADATA = {
             "provider": "cisco-jasper",
         },
     },
+    # Simplified 2026-11-28 (feedback: shorten this) and de-"Admin"-ified the same pass
+    # (feedback: "No where Telstra should be called as Admin") -- Telstra is Telstra, full
+    # stop; "Admin" is only ever the literal login credential, never Telstra's own name.
     "api_access_note": (
-        "Telstra's own Admin view only ever sees Telstra CAMARA APIs and Cisco IoT Control "
-        "Center (Jasper) APIs -- it has no access to a device's own telemetry, full stop. "
-        "The G signal (device's own self-reported GPS) is the one exception on this page: "
-        "it represents the IoT customer's own telemetry, not a Telstra/Cisco API call, and in "
-        "a real deployment would only be available to Continuum when that customer is the one "
-        "logged in and has wired its own telemetry feed in -- never from Telstra's side."
+        "Telstra only ever sees Telstra CAMARA APIs and Cisco IoT Control Center (Jasper) "
+        "APIs -- never a device's own telemetry. G (device self-reported GPS) is the one "
+        "exception: it's the IoT customer's own telemetry, available only when that "
+        "customer is logged in with its own feed wired in -- never from Telstra's side."
     ),
     "thresholds_note": "A hypothesis only 'wins' if its score clears its own threshold AND it's the highest-priority one that qualifies (location-identity-inconsistency > device-fault > anomalous-usage > outage-caused).",
     "corroboration_note": "How many independent signals agree, shown for transparency: V, U, and G (when available) each count once they individually clear their own threshold. More agreement is stronger evidence, not proof -- SIM suspension always requires a human's explicit approval regardless of this count.",
     "validation_status": (
         "These weights and thresholds are a hand-tuned, transparent starting point, not an industry "
         "standard or a model fitted to real incident history. They're editable here so the reasoning stays "
-        "inspectable rather than hidden in code."
+        "inspectable."
     ),
 }
 

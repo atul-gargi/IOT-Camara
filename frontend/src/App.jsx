@@ -259,7 +259,7 @@ export default function App() {
                      title="Simulated partner-account identity for this demo -- a real deployment needs actual authentication in front of this same scoping (see backlog).">
                 Viewing as:{" "}
                 <select value={tenant || ""} onChange={(e) => handleTenantChange(e.target.value)} style={{ fontSize: 13, padding: "2px 4px" }}>
-                  <option value="">Telstra (Admin — all tenants)</option>
+                  <option value="">Telstra (all tenants)</option>
                   {tenants.map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}

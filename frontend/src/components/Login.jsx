@@ -10,7 +10,11 @@ import { useState } from "react";
 // logging as Admin/Telstra123 which can remain hidden") -- Admin/Telstra123 and
 // NationalFreight/National123 still work exactly as before, just not advertised in the UI.
 export const USERS = {
-  Admin: { password: "Telstra123", role: "admin", label: "Telstra (Admin)" },
+  // Label is "Telstra", not "Telstra (Admin)" (2026-11-28 feedback: "No where Telstra
+  // should be called as Admin") -- "Admin" is only ever the literal username/credential
+  // typed to sign in, never Telstra's own displayed name. `role: "admin"` stays an
+  // internal code, not shown anywhere in the UI.
+  Admin: { password: "Telstra123", role: "admin", label: "Telstra" },
   NationalFreight: { password: "National123", role: "tenant", tenantId: "CUST-LOGISTICS-07", label: "National Freight & Logistics" },
 };
 
@@ -44,7 +48,7 @@ export default function Login({ onLogin }) {
       // `username` kept as the person's own typed ID (shown in the top bar, saved to their
       // session, and sent as X-Owner on every request) -- "Save the user context if user
       // uses one."
-      onLogin({ username: trimmed, role: "admin", label: "Admin", ownerId: trimmed });
+      onLogin({ username: trimmed, role: "admin", label: "Telstra", ownerId: trimmed });
       return;
     }
     const user = USERS[trimmed];
