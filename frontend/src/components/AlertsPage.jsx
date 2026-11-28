@@ -12,7 +12,7 @@ import { useTable } from "../useTable.js";
 // pending"). `dismissedIds`/`onDismiss` are owned by App.jsx, not this page -- the sidebar
 // badge needs the same dismissed set even when this page isn't mounted, so there's exactly
 // one source of truth for it (see App.jsx's `refresh`/`dismissedAlertIds`).
-export default function AlertsPage({ devices, incidents, dismissedIds, onDismiss, onViewMap, onViewDiagnostics, onViewActionRegister, onViewDeviceRegistry }) {
+export default function AlertsPage({ devices, incidents, dismissedIds, onDismiss, onViewMap, onViewOutage, onViewDiagnostics, onViewActionRegister, onViewDeviceRegistry }) {
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
 
@@ -141,6 +141,7 @@ export default function AlertsPage({ devices, incidents, dismissedIds, onDismiss
               <SortableTh label="Mobility" sortKeyName="mobility_type" table={table} filterOptions={mobilityOptions} />
               <SortableTh label="Criticality" sortKeyName="criticality_tier" table={table} filterOptions={criticalityOptions} />
               <SortableTh label="Status" sortKeyName="status" table={table} filterOptions={statusOptions} />
+              <th>Outage ID</th>
               <SortableTh label="Since" sortKeyName="created_at" table={table} />
               <th>Links</th>
               <th>Clear</th>
@@ -163,6 +164,27 @@ export default function AlertsPage({ devices, incidents, dismissedIds, onDismiss
                 <td>{r.device.mobility_type === "mobile" ? "Mobile" : "Fixed / geo-fenced"}</td>
                 <td>{r.device.criticality_tier}</td>
                 <td style={{ color: r.status.color, fontWeight: 600 }}>{r.status.label}</td>
+                <td>
+                  {r.incident.outage_key ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <code style={{ fontSize: 11 }} title={r.incident.outage_key}>
+                        {r.incident.outage_key.length > 24 ? `${r.incident.outage_key.slice(0, 24)}…` : r.incident.outage_key}
+                      </code>
+                      {onViewOutage && (r.incident.outage_area_wkt || r.incident.outage_geofence) && (
+                        <button
+                          className="btn"
+                          style={{ fontSize: 11, padding: "1px 6px" }}
+                          title="Show this outage's area on the map"
+                          onClick={() => onViewOutage(r.incident.outage_key)}
+                        >
+                          🗺
+                        </button>
+                      )}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
                 <td>{r.incident.created_at ? new Date(r.incident.created_at).toLocaleString() : "—"}</td>
                 <td>
                   <DeviceLinks

@@ -26,7 +26,7 @@ function titleForTile(tile) {
   return `${label} (${tile.chartType === "bar" ? "bar" : "pie"})`;
 }
 
-export default function Dashboard({ incidents, devices, onSelectIncident, onViewActionRegister, isAdmin, tenant, username, focusDevice, onViewDeviceRegistry }) {
+export default function Dashboard({ incidents, devices, onSelectIncident, onViewActionRegister, isAdmin, tenant, username, focusDevice, focusOutage, onViewDeviceRegistry }) {
   const [filters, setFilters] = useState({});
   // "Option to search for a suburb as well" (user feedback, 2026-11-21) -- the dropdown
   // filters are all exact-match dimensions (industry/vendor/asset type/customer), which is
@@ -49,6 +49,17 @@ export default function Dashboard({ incidents, devices, onSelectIncident, onView
       setSearch("");
     }
   }, [focusDevice]);
+
+  // Same reasoning, for "Show on map" on an outage's own shape from Alerts (2026-11-28) --
+  // also clears any active stat-category filter, since an outage zone's devices might not
+  // all fall under whichever category was last clicked.
+  useEffect(() => {
+    if (focusOutage) {
+      setFilters({});
+      setSearch("");
+      setSelectedStatKey(null);
+    }
+  }, [focusOutage]);
 
   // Filter OPTIONS come from the full device fleet, not just devices that happen to have
   // an incident right now (fix 2026-11-21: with ~100 seeded devices across 10 industries/
@@ -174,7 +185,7 @@ export default function Dashboard({ incidents, devices, onSelectIncident, onView
         titleFor={titleForTile}
         renderBody={(tile, onConfigChange) => {
           if (tile.kind === "map") {
-            return <MapView devices={tilesDevices} incidents={tilesIncidents} focusDevice={focusDevice} height="100%" onViewDeviceRegistry={onViewDeviceRegistry} active />;
+            return <MapView devices={tilesDevices} incidents={tilesIncidents} focusDevice={focusDevice} focusOutage={focusOutage} height="100%" onViewDeviceRegistry={onViewDeviceRegistry} active />;
           }
           return (
             <ChartTileBody

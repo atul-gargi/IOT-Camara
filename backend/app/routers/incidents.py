@@ -15,7 +15,35 @@ class OperatorRequest(BaseModel):
     operator: str
 
 
+def _outage_geometry(i: Incident) -> dict:
+    """Pulls out whatever this incident already carries about WHICH outage caused it and
+    WHERE it is -- all of it was already computed server-side (triage's `outage_key`,
+    Telstra Network Availability's `affected_area_wkt`/`device_geofence` derived fields),
+    just never surfaced as its own field for the map/UI to draw with (2026-11-28 feature
+    request: "is there an Outage ID ... and can outage be shown on map by plotting a circle
+    or polygon?"). `outage_key` is the same string triage.group_correlated_incidents already
+    uses to decide which device incidents share one outage -- a real authored WKT polygon
+    when a scenario provides one (Scenario 4), else the suburb/state/postcode string a
+    suburb-only match falls back to. A parent/group incident has no api_calls of its own
+    (synthesized by _finalize_batch, not run through _process_device_event), so its
+    geometry is read off the `note` the parent's evidence_json carries instead -- member
+    incidents (which DO have api_calls) are the real source for `outage_area_wkt`/
+    `outage_geofence`, and the frontend reads those off member incidents, not the parent,
+    for exactly that reason."""
+    ev = i.evidence() or {}
+    outage_key = ev.get("outage_key") or (ev.get("note") or {}).get("outage_key")
+    wkt = None
+    geofence = None
+    for call in ev.get("api_calls", []):
+        derived = call.get("derived") or {}
+        if "affected_area_wkt" in derived or "device_geofence" in derived:
+            wkt = wkt or derived.get("affected_area_wkt")
+            geofence = geofence or derived.get("device_geofence")
+    return {"outage_key": outage_key, "outage_area_wkt": wkt, "outage_geofence": geofence}
+
+
 def serialize_incident(i: Incident) -> dict:
+    geometry = _outage_geometry(i)
     return {
         "id": i.id,
         "device_iccid": i.device_iccid,
@@ -39,6 +67,9 @@ def serialize_incident(i: Incident) -> dict:
         "corroboration_count": i.corroboration_count,
         "planned": i.planned,
         "status": i.status,
+        "outage_key": geometry["outage_key"],
+        "outage_area_wkt": geometry["outage_area_wkt"],
+        "outage_geofence": geometry["outage_geofence"],
         "evidence": i.evidence(),
         "created_at": i.created_at.isoformat() if i.created_at else None,
         "resolved_at": i.resolved_at.isoformat() if i.resolved_at else None,

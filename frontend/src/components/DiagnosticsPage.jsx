@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import IncidentCard from "./IncidentCard.jsx";
 import { scenarioLabel } from "../scenarioMeta.js";
 import { priorityScore, priorityColor, priorityLabel } from "../priority.js";
+import { nestByParent } from "../incidentGrouping.js";
 import FilterBar, { uniqueValues } from "./FilterBar.jsx";
 
 // Incidents were being rendered as one flat, created_at-desc list, so a scenario that
@@ -25,21 +26,6 @@ function groupByScenario(incidents) {
   // Scenario groups ordered by their most recent incident (groups already come in
   // created_at-desc order from the API, so the first incident seen per group suffices).
   return order.map((key) => ({ scenario: key, incidents: byScenario.get(key) }));
-}
-
-function nestByParent(incidents) {
-  const byId = new Map(incidents.map((i) => [i.id, i]));
-  const roots = [];
-  const childrenByParent = new Map();
-  for (const inc of incidents) {
-    if (inc.group_incident_id != null && byId.has(inc.group_incident_id)) {
-      if (!childrenByParent.has(inc.group_incident_id)) childrenByParent.set(inc.group_incident_id, []);
-      childrenByParent.get(inc.group_incident_id).push(inc);
-    } else {
-      roots.push(inc);
-    }
-  }
-  return { roots, childrenByParent };
 }
 
 // Diagnostics is the full evidence/scoring/API-call drill-down for EVERY incident --

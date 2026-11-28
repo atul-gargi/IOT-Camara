@@ -5,13 +5,20 @@ import "leaflet.markercluster";
 import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { deviceStatus } from "../deviceStatus.js";
-import { CLASSIFICATION_COLOR, DEFAULT_COLOR, deviceDivIcon, clusterDivIcon, fmtDateTime, addBaseTileLayer } from "../mapIcons.js";
+import { CLASSIFICATION_COLOR, DEFAULT_COLOR, deviceDivIcon, clusterDivIcon, fmtDateTime, addBaseTileLayer, parseWktPolygon } from "../mapIcons.js";
 
-export default function MapView({ devices, incidents, focusDevice, height = 420, onViewDeviceRegistry, active }) {
+export default function MapView({ devices, incidents, focusDevice, focusOutage, height = 420, onViewDeviceRegistry, active }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markersLayerRef = useRef(null);
   const groupLinesLayerRef = useRef(null);
+  // Outage zones (2026-11-28 feature request: "is there an Outage ID ... and can outage be
+  // shown on map by plotting a circle or polygon?") -- a real authored WKT polygon when a
+  // scenario provides one (Scenario 4), else a demo-radius circle around the matched
+  // suburb (Scenario 8 and every suburb-only match, which has no real polygon at all).
+  // Keyed by outage_key so "Show on map" (focusOutage) can find the right shape to pan to.
+  const outageZonesLayerRef = useRef(null);
+  const outageShapesByKeyRef = useRef({});
   const markersByIccidRef = useRef({});
   // Per-device {lat, lon, icon, popupHtml} snapshot + a dedicated non-clustered "spotlight"
   // marker for "Show on map" -- see the focusDevice effect below for why this doesn't just
@@ -38,6 +45,7 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
     mapRef.current = L.map(containerRef.current, { scrollWheelZoom: true }).setView([-28, 148], 5);
     addBaseTileLayer(mapRef.current);
     groupLinesLayerRef.current = L.layerGroup().addTo(mapRef.current);
+    outageZonesLayerRef.current = L.layerGroup().addTo(mapRef.current);
     // "Link from Map pop-up for a Device, for user to click Device ID and it takes to
     // corresponding entry in Device Register" (2026-11-24 feature request) -- the popup's
     // content is plain HTML (bindPopup below), not React, so the click has to be wired up
@@ -80,8 +88,58 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
     if (!markersLayerRef.current) return;
     markersLayerRef.current.clearLayers();
     groupLinesLayerRef.current.clearLayers();
+    outageZonesLayerRef.current.clearLayers();
     markersByIccidRef.current = {};
     focusDataByIccidRef.current = {};
+    outageShapesByKeyRef.current = {};
+
+    // One zone per distinct outage_key, drawn from whichever device-level incident first
+    // carries it -- a correlated parent has no api_calls/geometry of its own (synthesized,
+    // not run through the real pipeline), so only member/standalone incidents ever supply
+    // outage_area_wkt/outage_geofence (see incidents.py's _outage_geometry).
+    //
+    // 2026-11-28 fix: a resolved incident used to be skipped entirely, on the reasoning
+    // that a cleared outage (Simulators "Clear outage") or a full "Reset demo data" should
+    // remove its shape too -- but Scenario 4's SCRIPTED restoration (`restoration` in its
+    // own JSON) resolves the incident the INSTANT it's created (the delay_seconds only
+    // backdates the recorded downtime, it doesn't delay the status flip in real time), so
+    // its real authored WKT polygon -- the whole reason polygon support was added -- could
+    // never actually be seen on the map. `resolved_by` distinguishes the two cases: a
+    // scripted auto-restoration sets it to "auto" (scenario_player.py's run_scenario); a
+    // manual Clear outage/Mark resolved always goes through resolve_incident_fn's default
+    // operator="operator". A full Reset deletes the incident rows outright, so there's
+    // nothing left to filter either way. Only the manually-cleared case still disappears;
+    // a scripted resolution stays visible, just muted, so the real geometry is reachable.
+    const outageZonesByKey = new Map();
+    for (const inc of incidents) {
+      if (!inc.device_iccid || !inc.outage_key) continue;
+      if (inc.status === "resolved" && inc.resolved_by !== "auto") continue;
+      if (outageZonesByKey.has(inc.outage_key)) continue;
+      if (!inc.outage_area_wkt && !inc.outage_geofence) continue;
+      outageZonesByKey.set(inc.outage_key, inc);
+    }
+    for (const [key, inc] of outageZonesByKey) {
+      const resolved = inc.status === "resolved";
+      const color = resolved ? "#9ca3af" : (CLASSIFICATION_COLOR[inc.classification] || DEFAULT_COLOR);
+      const polygonPoints = parseWktPolygon(inc.outage_area_wkt);
+      let shape;
+      if (polygonPoints) {
+        shape = L.polygon(polygonPoints, { color, weight: 2, fillColor: color, fillOpacity: resolved ? 0.05 : 0.12, dashArray: "4 6" });
+      } else if (inc.outage_geofence) {
+        // No real polygon -- a suburb/state/postcode match only. A device's OWN geofence
+        // radius (often ~200m) is too small to read as "the outage", so this uses a fixed,
+        // clearly-approximate demo radius around the same point instead of that real one.
+        shape = L.circle([inc.outage_geofence.lat, inc.outage_geofence.lon], {
+          radius: 2000, color, weight: 2, fillColor: color, fillOpacity: resolved ? 0.04 : 0.1, dashArray: "4 6",
+        });
+      } else {
+        continue;
+      }
+      const suffix = `${polygonPoints ? "" : " (approximate area — suburb match only)"}${resolved ? " — resolved" : ""}`;
+      shape.bindTooltip(`Outage ${key}${suffix}`, { sticky: true });
+      shape.addTo(outageZonesLayerRef.current);
+      outageShapesByKeyRef.current[key] = shape;
+    }
 
     const deviceByIccid = {};
     for (const d of devices) deviceByIccid[d.iccid] = d;
@@ -319,6 +377,21 @@ export default function MapView({ devices, incidents, focusDevice, height = 420,
       // device simply doesn't get spotlighted this time.
     }
   }, [focusDevice, devices]);
+
+  // "Show on map" for an outage itself, not a device (2026-11-28 feature request: Alerts
+  // page linking to "its drawn polygon/circle on map") -- same convention as the
+  // focusDevice effect above, just panning to a shape's bounds instead of a marker's point.
+  useEffect(() => {
+    if (!focusOutage || !mapRef.current) return;
+    const shape = outageShapesByKeyRef.current[focusOutage.key];
+    if (!shape) return;
+    try {
+      mapRef.current.fitBounds(shape.getBounds(), { maxZoom: 13, padding: [40, 40] });
+      shape.openTooltip();
+    } catch {
+      // Never let a map-library quirk break the rest of the page.
+    }
+  }, [focusOutage, incidents]);
 
   // No wrapping div around the map container (fix 2026-11-25: "Nothing is showing in Live
   // fleet map") -- an outer <div> here has no explicit height of its own, so when `height`

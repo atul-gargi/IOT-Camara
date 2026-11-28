@@ -76,6 +76,7 @@ export default function App() {
   // the same stat-tile popup).
   const [focusIncident, setFocusIncident] = useState(null);
   const [focusDevice, setFocusDevice] = useState(null);
+  const [focusOutage, setFocusOutage] = useState(null);
   // Bumped only on a real "Reset demo data" click (not on an ordinary scenario run) --
   // JourneyPage watches this to clear its own locally-held journey state/localStorage,
   // which `refresh()` below has no reach into (2026-11-21 fix).
@@ -141,6 +142,14 @@ export default function App() {
   const goToDevice = useCallback((iccid) => {
     navigate("dashboard");
     setFocusDevice({ iccid, token: Date.now() });
+  }, [navigate]);
+
+  // "Show Outage ID on Alerts ... with link to its drawn polygon/circle on map"
+  // (2026-11-28) -- same pattern as goToDevice above, just focusing an outage zone's
+  // shape (MapView's new focusOutage prop) instead of a device marker.
+  const goToOutage = useCallback((outageKey) => {
+    navigate("dashboard");
+    setFocusOutage({ key: outageKey, token: Date.now() });
   }, [navigate]);
 
   const goToJourney = useCallback(() => navigate("journey"), [navigate]);
@@ -347,6 +356,7 @@ export default function App() {
             tenant={tenant}
             username={user.username}
             focusDevice={focusDevice}
+            focusOutage={focusOutage}
             onViewDeviceRegistry={goToDeviceRow}
           />
         )}
@@ -357,6 +367,7 @@ export default function App() {
             dismissedIds={dismissedAlertIds}
             onDismiss={dismissAlerts}
             onViewMap={goToDevice}
+            onViewOutage={goToOutage}
             onViewDiagnostics={goToIncident}
             onViewActionRegister={goToActionRegister}
             onViewDeviceRegistry={goToDeviceRow}

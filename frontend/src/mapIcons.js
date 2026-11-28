@@ -16,6 +16,22 @@ export const CLASSIFICATION_COLOR = {
 };
 export const DEFAULT_COLOR = "#0d9488"; // teal -- no incident yet, device assumed healthy
 
+// Parses the one WKT shape the backend actually hands the frontend -- a flat
+// "POLYGON((lon lat, lon lat, ...))" string (geo.py/scenario JSONs, e.g. Scenario 4's
+// authored outage area) -- into Leaflet's [lat, lon] point order. No WKT library pulled in
+// for just this one shape; returns null for anything else (multi-ring, MULTIPOLYGON, etc.)
+// rather than guessing, since none of the current scenarios produce those.
+export function parseWktPolygon(wkt) {
+  if (!wkt) return null;
+  const match = /^POLYGON\s*\(\(([^)]+)\)\)$/i.exec(wkt.trim());
+  if (!match) return null;
+  const points = match[1].split(",").map((pair) => {
+    const [lon, lat] = pair.trim().split(/\s+/).map(Number);
+    return [lat, lon];
+  });
+  return points.some((p) => p.some((n) => Number.isNaN(n))) ? null : points;
+}
+
 // Base glyph per asset type -- a mobile asset (truck) gets a vehicle icon, a fixed
 // sensor/pump/generator gets something that reads as "stationary equipment", so the
 // marker itself communicates what kind of thing this is, not just where it is.

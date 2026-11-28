@@ -4,6 +4,7 @@ import { SCENARIO_META } from "../scenarioMeta.js";
 import MapView from "./MapView.jsx";
 import IncidentSummaryCard from "./IncidentSummaryCard.jsx";
 import { deviceStatus, latestIncidentForDevice } from "../deviceStatus.js";
+import { nestByParent } from "../incidentGrouping.js";
 
 // Replaces the old top-bar "Simulate incoming signal" dropdown with a real page
 // (2026-11-24 feature request) -- a device owner doesn't normally need this (signals
@@ -92,6 +93,14 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
     if (!selectedScenario) return [];
     return incidents.filter((i) => i.scenario === selectedScenario);
   }, [incidents, selectedScenario]);
+
+  // 2026-11-28 fix: a correlated outage's member incidents (Scenario 4's 4 sites, Scenario
+  // 8's two groups) used to render as flat, unrelated-looking sibling cards once this
+  // page's own flat .map() replaced the old standalone IncidentsPage.jsx's nesting.
+  const { roots: nestedScenarioRoots, childrenByParent } = useMemo(
+    () => nestByParent(scenarioIncidents),
+    [scenarioIncidents]
+  );
 
   // "Clear outage" (2026-11-28 feature request): the custom-outage path has no
   // `restoration` config the way a fixed scenario JSON can (it's a live, user-typed
@@ -384,15 +393,43 @@ export default function SimulatorsPage({ scenarios, devices, incidents, onChange
                 {isFixedScenario ? "No incidents from this scenario yet — click Submit to run it." : "No incident was created by this run."}
               </p>
             )}
-            {scenarioIncidents.map((incident) => (
-              <IncidentSummaryCard
-                key={incident.id}
-                incident={incident}
-                onChanged={onChanged}
-                onViewDiagnostics={onViewDiagnostics}
-                onViewActionRegister={onViewActionRegister}
-              />
-            ))}
+            {nestedScenarioRoots.map((root) => {
+              const children = childrenByParent.get(root.id) || [];
+              return (
+                <div key={root.id}>
+                  <IncidentSummaryCard
+                    incident={root}
+                    onChanged={onChanged}
+                    onViewDiagnostics={onViewDiagnostics}
+                    onViewActionRegister={onViewActionRegister}
+                  />
+                  {/* A correlated outage's member incidents (Scenario 4's 4 sites, Scenario
+                      8's two groups) nest under the shared parent instead of appearing as
+                      flat, unrelated-looking sibling cards -- same convention Diagnostics
+                      already uses (incidentGrouping.js's nestByParent), restoring the
+                      grouping the old standalone IncidentsPage.jsx had before it was folded
+                      into this page. */}
+                  {children.length > 0 && (
+                    <details style={{ marginLeft: 16, marginTop: 4 }} open>
+                      <summary style={{ cursor: "pointer", color: "#6b7280", fontSize: 13 }}>
+                        {children.length} correlated member incident{children.length > 1 ? "s" : ""}
+                      </summary>
+                      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 12 }}>
+                        {children.map((child) => (
+                          <IncidentSummaryCard
+                            key={child.id}
+                            incident={child}
+                            onChanged={onChanged}
+                            onViewDiagnostics={onViewDiagnostics}
+                            onViewActionRegister={onViewActionRegister}
+                          />
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
