@@ -1,75 +1,75 @@
-flowchart TB
-    operator["Operator"]
+flowchart LR
+    operator["Operator / Decision Maker"]
 
     subgraph poc["Continuum POC — Docker Compose"]
         direction TB
 
-        subgraph frontend["Presentation Layer"]
-            ui["React Dashboard<br/>Incidents · Scenarios · Devices<br/>Audit Log · Configuration"]
+        subgraph frontend["React + Vite Presentation Layer"]
+            ui["Dashboard · Fleet Map · Alerts<br/>Incidents · Simulators · Fleet Pulse<br/>Action Register · Diagnostics · Device Registry<br/>Audit Log · Configuration · Tenant Switcher"]
         end
 
-        subgraph backend["Application Layer — FastAPI"]
-            api["REST API<br/>/api/scenarios · /api/incidents<br/>/api/devices · /api/actions<br/>/api/audit · /api/config"]
+        subgraph backend["FastAPI Application Layer"]
+            api["REST API<br/>scenarios · incidents · devices · actions<br/>audit · config · tenants · continuity risk"]
 
-            subgraph integration["Scenario and Integration Layer"]
-                player["Scenario Player<br/>loads versioned JSON events"]
-                telstra["Telstra Adapter<br/>Network Availability: live when enabled,<br/>otherwise simulated fallback<br/>Location / Verification / Connectivity:<br/>scenario-driven response shapes"]
-                cisco["Cisco Adapter<br/>contract-shaped simulation<br/>Usage · Zone Usage · Sessions · SMS<br/>Edit Device Details"]
+            subgraph ingestion["Replay and Integration Layer"]
+                player["Scenario Player<br/>8 versioned JSON scenarios"]
+                journey["Fleet Pulse Journey Engine<br/>Melbourne → Sydney · 4 legs · 4x replay"]
+                telstra["Telstra CAMARA Adapter<br/>Network Availability · Location Retrieval<br/>Location Verification · Loss of Connectivity"]
+                cisco["Cisco Adapter — Contract Simulation<br/>Usage · Zone Usage · Sessions · SMS<br/>Edit Device Details · Audit History"]
             end
 
-            registry["Device Registry<br/>ICCID ↔ MSISDN ↔ session IP<br/>asset · geofence · criticality"]
-            geo["Geo-Normalization<br/>Telstra circle / WKT + Cisco session + GPS<br/>outage overlap O · disagreement D"]
-            triage["Triage and Correlation Engine<br/>per-hypothesis scores · thresholds · precedence<br/>evidence and confidence · outage parent incidents"]
-            safety{"Action Safety Gates<br/>kill-switch · corroboration ≥ 2<br/>safety-critical asset · idempotency"}
-            executor["Action Executor<br/>suppress · technician dispatch<br/>contingency escalation · hold for review<br/>SIM suspend only after safety gates"]
+            registry["Device Registry<br/>ICCID ↔ MSISDN ↔ session IP<br/>asset · geofence · tenant · criticality"]
+            geo["Geo-Normalization<br/>circle / polygon / WKT / Cisco session / GPS<br/>outage overlap O · verification V · disagreement D"]
+            triage["Triage, Correlation and Risk Engine<br/>per-hypothesis weights · thresholds · precedence<br/>confidence · evidence · parent incidents · continuity risk"]
+            safety{"Action Safety Gates<br/>kill-switch · corroboration<br/>safety-critical asset · idempotency<br/>all SIM suspend actions require human approval"}
+            executor["Action Executor<br/>suppress · reroute / monitor · technician dispatch<br/>contingency escalation · hold for review · suspend SIM"]
         end
 
-        db[("SQLite<br/>Devices · Incidents · Actions<br/>Audit Log · Weight Config<br/>incident evidence, weights used, API traces")]
-        scenarios[("Versioned JSON Scenarios")]
-        note["POC behavior:<br/>scenario replay drives ingestion; no autonomous external event feed.<br/>Incident resolution currently uses an explicit resolve API call."]
+        db[("SQLite<br/>Devices · Incidents · Actions · Audit Log<br/>Weight Config · Tenants · Evidence · API Traces")]
+        scenarios[("Versioned JSON Scenarios and Journey")]
 
-        ui <-->|REST JSON| api
+        ui <-->|REST JSON + tenant scope| api
         api -->|run scenario| player
+        api -->|start / advance journey| journey
         player -->|load event config| scenarios
-        player -->|resolve ICCID / asset| registry
-        player -->|availability, location, verification| telstra
-        player -->|usage, session, diagnostic SMS| cisco
+        journey -->|load leg config| scenarios
+        player & journey -->|resolve device / asset| registry
+        player & journey -->|network and location signals| telstra
+        player & journey -->|usage, zone, session, SMS and audit| cisco
 
-        telstra -->|network and location signals| geo
-        cisco -->|usage, session and diagnostic signals| geo
-        registry -->|expected geofence and asset context| geo
-        geo -->|normalized signals O, V, D, U, P, S| triage
-        registry -->|criticality and identifiers| triage
-        db -->|active editable weights| triage
+        telstra -->|network / location signals| geo
+        cisco -->|usage / zone / session / diagnostic signals| geo
+        registry -->|geofence and asset context| geo
+        geo -->|normalized signals O, V, D, U, P, S, Z, G| triage
+        registry -->|tenant and criticality| triage
+        db -->|active weights| triage
 
-        triage -->|classification, scores, evidence| db
-        triage -->|classification and candidate action| safety
+        triage -->|classification · confidence · evidence| db
+        triage -->|candidate action| safety
         safety -->|eligible action| executor
-        safety -->|pending approval when gated| db
-        executor -->|SIM state change (simulated)| cisco
+        safety -->|pending approval| db
+        executor -->|simulated vendor state change| cisco
         executor -->|actions and audit events| db
         api <-->|read / update| db
         api -->|approve / reject / override| executor
-        note -.-> api
+        api -->|derive device continuity-risk snapshot| triage
     end
 
     telstraApi["Telstra CAMARA APIs"]
     ciscoApi["Cisco IoT Control Center<br/>external production dependency"]
 
-    telstraApi <-->|Optional live Network Availability;<br/>beta APIs use scenario overrides| telstra
-    cisco -.->|No sandbox or live connection in POC;<br/>adapter uses simulated responses| ciscoApi
+    telstraApi <-->|optional live Network Availability<br/>closed-beta APIs use scenario overrides| telstra
+    cisco -.->|no sandbox; contract-shaped simulation only| ciscoApi
     operator --> ui
 
-    classDef human fill:#eef2ff,stroke:#4f46e5,color:#111827
+    classDef human fill:#eef2fe,stroke:#4f46e5,color:#111827
     classDef app fill:#e0f2fe,stroke:#0284c7,color:#111827
     classDef decision fill:#fff7ed,stroke:#ea580c,color:#111827
     classDef data fill:#ecfdf5,stroke:#059669,color:#111827
     classDef external fill:#f3f4f6,stroke:#6b7280,color:#111827
-    classDef note fill:#fffbeb,stroke:#d97706,color:#111827
 
     class operator human
-    class ui,api,player,telstra,cisco,registry,geo,triage,executor app
+    class ui,api,player,journey,telstra,cisco,registry,geo,triage,executor app
     class safety decision
     class db,scenarios data
     class telstraApi,ciscoApi external
-    class note note
