@@ -137,6 +137,56 @@ def record():
             record_video_size=VIEWPORT,
         )
         page = context.new_page()
+        # Burns a live wall-clock readout into every page (2026-11-28) -- the recorded
+        # webm's OWN internal frame timing is NOT reliable against this script's wall-clock
+        # marks (see TIMELINE_FILE's comment above): under compositing load, Chromium's
+        # screencast capture rate can stall for 20-30s of real time while barely advancing
+        # the video's internal clock, then catch up -- observed directly on the reroute ->
+        # leg-3 stretch, where the exact same disabled-button frame was captured unchanged
+        # from wall-clock t=87s clear through t=118s. A downstream aligner can't fix this by
+        # trusting marks.t as a video-file second; it has to OCR this on-screen readout at
+        # many sampled frames to build a real file-second -> wall-clock-second mapping, then
+        # invert that to find each anchor's TRUE seek position. High-contrast, huge,
+        # fixed-position, updates every 100ms off THIS SAME _t0 so it's on the same clock as
+        # every _mark() call.
+        page.add_init_script(f"""
+            window.__recStart = {_t0 * 1000};
+            window.addEventListener('DOMContentLoaded', () => {{
+                // 2026-11-28 fix: caught directly (a raw frame extracted straight from the
+                // recorded .webm, no ffmpeg processing involved) -- the page can end up
+                // scrolled down by a few px for the ENTIRE rest of the recording, clipping
+                // the header. Root cause: Playwright's auto-scroll-into-view on a .fill()/
+                // .click() nudging the page when real content is juuust a few px taller
+                // than the 900px viewport (varies run to run with font/data-load timing,
+                // which is why this wasn't caught on every take). `overflow: hidden` on
+                // both html and body makes scrolling simply impossible regardless of root
+                // cause or content height -- nothing in this recording ever needs the user
+                // to scroll the main window, so this has no real cost here.
+                const style = document.createElement('style');
+                style.textContent = 'html, body {{ overflow: hidden !important; }}';
+                document.head.appendChild(style);
+
+                // Bottom-right, not top-left (2026-11-28 fix): top-left is where this
+                // app's own sidebar logo lives on every single page -- painting a cleanup
+                // box over the overlay there risks (and, caught directly, DID) shave real
+                // content too, since the box had to be at least as tall as the overlay's
+                // own rendered height, which already reached into the logo below it.
+                // Bottom-right is blank page background on every screen this recording
+                // visits (checked directly: Dashboard, Fleet Pulse, Action Register, Audit
+                // Log all leave it clear), so there's nothing real for the cleanup box to
+                // ever risk touching.
+                const el = document.createElement('div');
+                el.id = '__rec_clock';
+                el.style.cssText = 'position:fixed;bottom:0;right:0;z-index:999999;' +
+                    'background:#000;color:#0f0;font:bold 22px monospace;' +
+                    'padding:2px 8px;letter-spacing:2px;';
+                document.documentElement.appendChild(el);
+                setInterval(() => {{
+                    const t = (Date.now() - window.__recStart) / 1000;
+                    el.textContent = 'T=' + t.toFixed(1).padStart(7, '0');
+                }}, 100);
+            }});
+        """)
         # Handles the suspend_sim approve-flow reminder (a real window.confirm()) -- without
         # this, that dialog blocks the page indefinitely and the script hangs. Also covers
         # the "Reset demo data?" confirm if anything in this script ever clicks that button
@@ -187,7 +237,6 @@ def _view_evidence_and_return(page, leg_title):
     to this leg's own title div's container, and waiting for ITS "View full details" button
     specifically, closes that race instead of just hoping sort order saves us.
     """
-    _mark(f"Viewing technical evidence for leg '{leg_title}'")
     # The title div's own text is an exact match for `leg_title` (React renders it with no
     # other text in that div) -- its parent is the `<div key={type}>` wrapper that also
     # holds this leg's JourneySummaryCard, so that parent is what we scope the button
@@ -196,7 +245,19 @@ def _view_evidence_and_return(page, leg_title):
     leg_title_el = page.get_by_text(leg_title, exact=True)
     leg_container = leg_title_el.locator("xpath=..")
     view_details_btn = leg_container.get_by_role("button", name="View full details in Diagnostics →")
+    # 2026-11-28 fix: this mark used to fire BEFORE the wait_for below, at the instant this
+    # function was first CALLED, not when the card actually finished populating -- for leg
+    # 3 specifically, direct frame-by-frame inspection showed the "Paused -- awaiting
+    # technician-dispatch decision" banner (a cheap frontend-only km check) appearing many
+    # seconds before this leg's card replaced its "Not reached yet" placeholder with real
+    # Event/Risk/Impact content and this button (gated on the backend's triggerJourneyLeg
+    # call actually resolving) -- under this recording session's own CPU load, same
+    # category of stall as the reroute-resolve one. A mark logged at call-time instead of
+    # at wait_for-resolved-time was silently eating that whole real gap into whatever
+    # happened to be the NEXT segment's duration instead of its own, which is exactly the
+    # kind of mis-timing that previously made leg 3 look like it "doesn't appear in time."
     view_details_btn.wait_for(timeout=WAIT_MS)
+    _mark(f"Viewing technical evidence for leg '{leg_title}'")
     view_details_btn.click()
     time.sleep(DWELL_SHORT)
     # The Diagnostics page scrolls+highlights the right incident (outline style) but IDs
@@ -338,6 +399,15 @@ def _run_script(page):
     time.sleep(DWELL_LONG)
     _mark("Clicking Reroute (leg 2)")
     page.get_by_role("button", name="Reroute", exact=True).click()
+    # JourneyPage.jsx's refresh() (re-fetches journey state + re-renders the detour
+    # polyline) measured directly at ~30s of WALL-CLOCK time under this recording's own
+    # CPU load (headless Chromium + simultaneous Playwright screencast encoding) -- NOT
+    # reproducible in normal interactive use (confirmed manually: reroute resolves near-
+    # instantly outside of a recording session). This mark is what lets the aligner cut
+    # that dead, recording-environment-only stall out of the video instead of either
+    # speed-ramping through a frozen frame or eating into narration time for it.
+    page.get_by_text("Truck rerouted via the approved detour.").wait_for(timeout=WAIT_MS)
+    _mark("Reroute resolved, detour visible on map")
     time.sleep(DWELL_SHORT)
 
     # --- Leg 3: unexplained connectivity loss (Mittagong) -- request + approve dispatch -

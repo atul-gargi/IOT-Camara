@@ -9,3 +9,4 @@ frontend/dist/
 *.db
 tools/recordings/
 tools/generated_voice/
+tools/__pycache__/
