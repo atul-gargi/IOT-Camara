@@ -621,3 +621,34 @@ Percent-based x/w and pixel-based y/h per tile, drag/resize/add/remove, persiste
 ### 20.3 Known, accepted limitation
 
 Tile layout and Overview Stats' own 7 numbers are two different "always visible" things with different filtering rules by design: Overview Stats always counts against the full filtered set (industry/vendor/search filters only), so clicking one of its own 7 numbers never changes the other 6 — only the tiles below respond to a stat click. This is intentional (the stats are meant to stay a stable reference point while the user explores a slice below them), not an oversight that the stats "don't filter themselves."
+
+## 21. Final Addendum (2026-11-28/30) — Project Closed
+
+Five more changes shipped after §20 was written, not folded back into §9/§16/the README's "What's implemented" list until now. Captured here as the closing record rather than reopening those sections, since no further work is planned (closed 2026-12-13).
+
+### 21.1 Alerts page (2026-11-28)
+
+Action Register only ever shows `pending-approval` items, so a degradation that was auto-handled or auto-resolved had nothing surfacing it anywhere in the UI. New **Alerts page** (`frontend/src/components/Alerts.jsx`, `backend/app/routers/alerts.py`) lists devices that got worse (outage impact or otherwise flagged) with nothing currently pending elsewhere, backed by a new per-owner `AlertDismissal` table (`/api/alerts/dismissed`, `/api/alerts/dismiss`, wiped on demo reset like every other owner-scoped table per §19.3) with per-row and bulk clear, and the same dropdown-filter columns §21.4 added to Device Registry. The sidebar gained two live dot indicators (a plain dot, not a count — each page's own list already shows the real number): Action Register lights up whenever any incident has an action at `pending-approval`; Alerts lights up for a genuinely new, not-yet-dismissed alert and clears itself the moment the Alerts page is opened.
+
+### 21.2 Outage ID + map polygon/circle visualization (2026-11-28)
+
+Every incident's `outage_key` (§16.7 M8) plus any real WKT polygon or geofence-derived circle now renders on the Dashboard/Simulators map and the new Alerts page (`backend/app/routers/incidents.py`, `frontend/src/App.jsx`), with a "show on map" link that pans/zooms to it. Scripted auto-restorations (`resolved_by="auto"`, §16.7 M11) keep their zone visible but muted ("— resolved") so Scenario 4's real polygon stays inspectable after it clears; manual Clear outage (§21.3)/Reset removes the shape as before. The correlated-incident nesting helper shared by Diagnostics and Simulators was extracted into `incidentGrouping.js` as part of this pass.
+
+### 21.3 Real post-run device status + Clear outage in Simulators (2026-11-28)
+
+The Simulators Submit caption previously just said "status shown is whatever it currently is" — a static disclaimer that never actually told the presenter what happened and never updated after a run. It now shows each affected device's real outcome (name + live status/color, same source as Device Registry/Dashboard), computed from incidents so it updates the instant a scenario runs. Separately, the custom-outage path (any user-typed suburb) has no scripted `restoration` block (§16.7 M11) the way a fixed scenario JSON can, so a declared custom outage sat `escalated` forever with no way to clear it in a demo. A **Clear outage** button next to **Declare outage** now resolves it — appears only once an outage is actually active, and resolves every top-level incident for it (a correlated multi-device outage's shared parent cascades to its members on its own, §16.7 M11, so only the parent needs resolving directly).
+
+### 21.4 Dropdown filters for Device Registry (2026-11-28)
+
+Status/Vendor/Type/Mobility/Criticality each only ever take one of a small set of real values, so free-text filtering meant guessing and retyping exact strings. `SortableTh` (`frontend/src/components/DeviceRegistry.jsx`) now accepts an optional `filterOptions` list rendering a `<select>` of exactly the values present in the data; `useTable`'s filter matching does an **exact** match for these dropdown columns rather than substring `includes`, since a status label can be a prefix of another (e.g. a correlated-outage suffix) and substring matching would silently also match the longer one. Free-text columns (ICCID, Asset, Industry, Location) are unchanged.
+
+### 21.5 Other fixes in this window
+
+- Fleet Pulse crash fixed for weight-config rows saved before the `Z` signal (§16.7, 2026-11-26) existed.
+- Fleet Pulse demo-video timing: calibrated alignment + leg-3 card delay.
+- Architecture diagrams (`Continuum_E2E_Architecture.mmd/.png/.svg`, `Continuum_Developer_Architecture.pptx`) regenerated; the stale hackathon pitch deck/PDF (§16.8's Gemini brief PDF, `Continuum_Hackathon_Pitch.pptx`) dropped from the repo.
+- `docker-compose.yml` gained `restart: unless-stopped` on both services.
+
+### 21.6 Closing note
+
+Project closed 2026-12-13, no further work planned. §16's backlog items (16.3–16.6, 16.8, 16.11, 16.12, and the still-open items under 16.7/16.9) remain genuinely open and un-pursued — left here as the honest final-state record rather than retroactively marked done or removed.
